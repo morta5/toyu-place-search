@@ -172,6 +172,7 @@ impl AppState {
 pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(web::wurzel))
+        .route("/en", get(web::englisch))
         .route("/web/{datei}", get(web::datei))
         .route("/health", get(betrieb::health))
         .route("/health/ready", get(betrieb::bereit))
@@ -183,6 +184,7 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/validate", get(kompat_adresssuche::validate))
         .route("/validate_voice", get(kompat_adresssuche::validate_voice))
         .route("/reverse", get(kompat_adresssuche::reverse))
+        .route("/house_numbers", get(kompat_adresssuche::hausnummern))
         .route("/photon/api", get(kompat_photon::suche))
         .route("/photon/api/", get(kompat_photon::suche))
         .route("/photon/reverse", get(kompat_photon::reverse))

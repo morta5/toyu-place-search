@@ -50,14 +50,19 @@ Schedule it with cron, systemd or a Kubernetes CronJob. `geo-pipeline wache-dien
 
 ## Start page
 
-Browsers opening `/` get a try-out page with the JavaScript library served from `/web/`. It carries the branding, imprint and
-privacy text of the toyu instance: change `crates/geo-api/web/` if you run your own.
+Browsers opening `/` (German) or `/en` get a page to try address search, address validation and reverse geocoding, with the
+JavaScript library served from `/web/`. It carries the branding, imprint and privacy text of the toyu instance: change
+`crates/geo-api/web/` if you run your own. Its privacy text assumes that your front server does not log query strings.
+
+**The toyu name and logo** (`crates/geo-api/web/logo*.png`, `favicon*.png`) are not covered by the code licence. They are
+trademarks of toyu connected GbR: replace them in your own installation.
 
 ## API
 
 | Path | Contract |
 |---|---|
 | `/autocomplete`, `/validate`, `/validate_voice`, `/reverse` | address search |
+| `/house_numbers?street_id=&street=` | all house numbers of a street found by `/autocomplete` |
 | `/photon/api`, `/photon/reverse` | compatible with Photon (GeoJSON) |
 | `/nominatim/search` | compatible with Nominatim (basic form) |
 | `/route`, `/gh/route` | routing through Valhalla (`GEO_VALHALLA_URL`) |
@@ -74,4 +79,5 @@ Code comments, messages and the names of commands are German.
 
 ## Licence
 
-[GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy.
+[GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy. The licence does not cover the toyu name and logo, see
+"Start page".

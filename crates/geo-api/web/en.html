@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>toyu address search – open address and place search with reverse geocoding</title>
+<meta name="description" content="Open address search based on OpenStreetMap: autocomplete with typo tolerance, stops, places, address validation and reverse geocoding. Self-hostable (AGPL-3.0).">
+<meta property="og:title" content="toyu address search – open address and place search with reverse geocoding">
+<meta property="og:description" content="Open address search based on OpenStreetMap: autocomplete with typo tolerance, stops, places, address validation and reverse geocoding. Self-hostable (AGPL-3.0).">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://geo-search.toyumobility.de/en">
+<link rel="icon" type="image/png" href="/web/favicon.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" href="/web/favicon-dunkel.png" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/web/seite.css">
+<script type="module" src="/web/seite.js"></script>
+</head>
+<body>
+<div class="banner"><span>⭐ Love this project? Give us a star on GitHub!</span> <a class="knopf" href="https://github.com/morta5/toyu-place-search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.62a.75.75 0 0 1 .42 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.76 1.97a.75.75 0 0 1-1.09-.79l.72-4.18L.83 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25Z"/></svg>Star</a></div>
+<header>
+  <picture><source srcset="/web/logo-dunkel.png" media="(prefers-color-scheme: dark)"><img src="/web/logo.png" alt="toyu" width="90" height="40"></picture>
+  <b>Address search</b>
+  <nav><a href="/" hreflang="de" lang="de">Deutsch</a> <a href="https://github.com/morta5/toyu-place-search">GitHub</a></nav>
+</header>
+<main>
+<h1>Find addresses, streets, places and stops</h1>
+<p class="leise">A self-hosted search built on OpenStreetMap: no cookies, no third-party services, free to use.</p>
+<p class="aktionen"><a class="knopf haupt" href="#demo">Try it</a><a class="knopf" href="https://github.com/morta5/toyu-place-search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.62a.75.75 0 0 1 .42 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.76 1.97a.75.75 0 0 1-1.09-.79l.72-4.18L.83 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25Z"/></svg>View on GitHub</a></p>
+<section id="demo">
+  <h2>Demo</h2>
+  <div class="reiter" role="tablist">
+    <button type="button" role="tab" id="r-suche" aria-controls="f-suche" aria-selected="true">Address search</button>
+    <button type="button" role="tab" id="r-pruefen" aria-controls="f-pruefen" aria-selected="false">Validate address</button>
+    <button type="button" role="tab" id="r-rueck" aria-controls="f-rueck" aria-selected="false">Reverse geocoding</button>
+  </div>
+  <div id="f-suche" role="tabpanel" aria-labelledby="r-suche">
+    <geo-address-search label="Address, place or stop" placeholder="e.g. Kieler Straße Neumünster"></geo-address-search>
+    <div class="ergebnis" id="e-suche" aria-live="polite"><p class="leise">Pick a suggestion to see the response.</p></div>
+  </div>
+  <div id="f-pruefen" role="tabpanel" aria-labelledby="r-pruefen" hidden>
+    <form id="pruefen">
+      <label>Street<input name="street_name" required placeholder="Holstenstraße" autocomplete="off"></label>
+      <label>House number<input name="house_number" required placeholder="1" autocomplete="off"></label>
+      <label>City (optional)<input name="city" placeholder="Kiel" autocomplete="off"></label>
+      <button class="knopf haupt">Validate address</button>
+    </form>
+    <div class="ergebnis" id="e-pruefen" aria-live="polite"></div>
+  </div>
+  <div id="f-rueck" role="tabpanel" aria-labelledby="r-rueck" hidden>
+    <p>Enter coordinates, use your location or tap the map.</p>
+    <form id="rueck">
+      <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required placeholder="54.3233"></label>
+      <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required placeholder="10.1228"></label>
+      <label>Radius in km<input name="max_distance_km" type="number" step="any" min="0.01" max="20" placeholder="0.1"></label>
+      <button class="knopf haupt">Find address</button>
+      <button type="button" class="knopf" id="standort">My location</button>
+    </form>
+    <div class="ergebnis" id="e-rueck" aria-live="polite"></div>
+    <div id="karte"><button type="button" class="knopf" id="karte-laden">Load map</button><p class="leise">The map loads tiles from openstreetmap.org, which then sees your internet address.</p></div>
+  </div>
+</section>
+<section>
+  <h2>Key features</h2>
+  <div class="merkmale"><div><h3>Intelligent search</h3><p>Streets, addresses, places and stops in one list; abbreviations, postcodes and city names are understood.</p></div><div><h3>Fast</h3><p>The search index lives in memory and typically answers within milliseconds.</p></div><div><h3>Typo tolerance</h3><p>“Kiler Straße” still finds “Kieler Straße”.</p></div><div><h3>Reverse geocoding</h3><p>Turn coordinates into the nearest address, with a configurable radius.</p></div><div><h3>Address validation</h3><p>Check street and house number and get exact coordinates.</p></div><div><h3>Open source</h3><p>AGPL-3.0: use, change and host it yourself, in any country covered by OpenStreetMap.</p></div></div>
+</section>
+<section>
+  <h2>Add it to your site</h2>
+  <pre>&lt;script type="module" src="https://geo-search.toyumobility.de/web/index.js"&gt;&lt;/script&gt;
+&lt;geo-address-search api-url="https://geo-search.toyumobility.de" lang="en"&gt;&lt;/geo-address-search&gt;</pre>
+  <p>The selection arrives as a <code>geo-select</code> event. All attributes, separate fields for street, number, postcode and city, and the TypeScript client are described in the <a href="https://github.com/morta5/toyu-place-search/tree/main/js">documentation</a>.</p>
+</section>
+<section>
+  <h2>API</h2>
+  <p>Read requests need no key and are rate limited per internet address.</p>
+  <ul class="beispiele"><li><span><code>/autocomplete?query=Holstenstr&amp;city=Kiel</code></span><a href="/autocomplete?query=Holstenstr&amp;city=Kiel">open</a></li><li><span><code>/validate?street_name=Holstenstraße&amp;house_number=1&amp;city=Kiel</code></span><a href="/validate?street_name=Holstenstra%C3%9Fe&amp;house_number=1&amp;city=Kiel">open</a></li><li><span><code>/reverse?lat=54.3233&amp;lon=10.1228</code></span><a href="/reverse?lat=54.3233&amp;lon=10.1228">open</a></li><li><span><code>/photon/api?q=Kiel Hbf</code> (like Photon)</span><a href="/photon/api?q=Kiel%20Hbf">open</a></li><li><span><code>/nominatim/search?q=Holstenstraße 1, Kiel</code> (like Nominatim)</span><a href="/nominatim/search?q=Holstenstra%C3%9Fe%201%2C%20Kiel">open</a></li></ul>
+</section>
+<section>
+  <h2>Privacy</h2>
+  <p>The search does not store your queries, and the front server keeps no access log with search queries for this address. To prevent abuse, requests per internet address are limited in memory. The page sets no cookies and loads nothing from third parties unless you load the map.</p>
+</section>
+</main>
+<footer>
+  <p><a href="https://github.com/morta5/toyu-place-search">GitHub</a> · <a href="https://github.com/morta5/toyu-place-search#readme">Documentation</a> · <a href="https://github.com/morta5/toyu-place-search/issues">Report an issue</a> · <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a></p>
+  <p>Data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · German state address data via Esri Deutschland Open Data · Stops: DELFI e.V. (CC BY)</p>
+  <p>toyu connected GbR · <a href="https://dispatch.toyumobility.de/impressum">Impressum</a> · <a href="https://dispatch.toyumobility.de/datenschutz">Datenschutz</a></p>
+</footer>
+</body>
+</html>

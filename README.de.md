@@ -36,3 +36,8 @@ Stand, schaltet atomar um und lässt den Dienst neu laden; ein verworfener Bau �
 ## Tests und Lizenz
 
 `cargo test --workspace`, `cd js && npm install && npm test`. [GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy.
+
+## Name und Logo
+
+Name und Logo „toyu“ (`crates/geo-api/web/logo*.png`, `favicon*.png`) fallen nicht unter die Lizenz des Codes. Sie sind Kennzeichen
+der toyu connected GbR: Ersetzen Sie sie in einer eigenen Installation.

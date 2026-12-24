@@ -30,7 +30,7 @@ for pod in ${GEO_PODS:-geo-adressen-0 geo-adressen-1}; do
   if tar -C "$quelle" -cf - index protokoll.json | gzip -1 | drosseln \
     | an_pod "$pod" 'rm -rf "/daten/releases/$1" && mkdir -p "/daten/releases/$1" && gzip -dc | tar -xf - -C "/daten/releases/$1"' sh "$id" \
     && an_pod "$pod" 'cd "/daten/releases/$1" && sha256sum --quiet -c -' sh "$id" < "$summen" \
-    && an_pod "$pod" 'geo-pipeline uebernehmen "$1"' sh "$id" </dev/null; then
+    && an_pod "$pod" '[ -e /daten/aktiv ] || GEO_RELOAD_URL=; export GEO_RELOAD_URL; geo-pipeline uebernehmen "$1"' sh "$id" </dev/null; then
     echo "$pod: $id aktiv"
   else
     echo "$pod: Übertragung von $id fehlgeschlagen, alter Stand bleibt" >&2

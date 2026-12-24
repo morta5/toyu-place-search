@@ -17,6 +17,17 @@ export interface Suggestion {
   poi_id?: number;
   stop_id?: string;
   category?: string;
+  /** POIs: finer kind, e.g. `supermarket`, and street plus number. */
+  subtype?: string;
+  brand?: string;
+  address?: string | null;
+}
+
+export interface HouseNumber {
+  house_number: string;
+  address_id: number;
+  latitude: number;
+  longitude: number;
 }
 
 export interface Address {
@@ -74,6 +85,11 @@ export class GeoClient {
     return this.get<Address>("/reverse", { latitude: lat, longitude: lon }, signal);
   }
 
+  /** All house numbers of a street returned by `autocomplete`, naturally sorted. */
+  houseNumbers(street: { street_id: number; name: string }, signal?: AbortSignal): Promise<HouseNumber[]> {
+    return this.get<HouseNumber[]>("/house_numbers", { street_id: street.street_id, street: street.name }, signal);
+  }
+
   private async get<T>(path: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<T> {
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") query.set(k, String(v));
@@ -87,6 +103,6 @@ export class GeoClient {
 export function formatSuggestion(s: Suggestion): { main: string; detail: string } {
   return {
     main: s.type === "address" && s.house_number ? `${s.name} ${s.house_number}` : s.name,
-    detail: [s.postal_code, s.city].filter(Boolean).join(" "),
+    detail: [s.type === "poi" ? s.address : undefined, [s.postal_code, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),
   };
 }

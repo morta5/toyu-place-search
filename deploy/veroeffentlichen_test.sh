@@ -25,9 +25,15 @@ cat > "$t/pods/bin/geo-pipeline" <<'K'
 [ -e "$DATEN/kaputt" ] && exit 1
 ln -sfn "releases/$2" "$DATEN/aktiv"
 echo "$2" >> "$DATEN/uebernommen"
+echo "$GEO_RELOAD_URL" >> "$DATEN/reload_url"
 K
 chmod +x "$t/bin/kubectl" "$t/pods/bin/geo-pipeline"
+export GEO_RELOAD_URL=http://dienst/reload
 lauf() { PODS="$t/pods" GEO_ROOT="$t/lokal" KUBECTL="$t/bin/kubectl" GEO_NTFY_URL= sh "$hier/geo-veroeffentlichen"; }
+# erste Lieferung: im Pod läuft noch kein Dienst, es darf nicht neu geladen werden (sonst "Connection refused" und verworfen)
+lauf >/dev/null
+[[ -z "$(cat "$t/pods/geo-adressen-0/reload_url")" ]] || { echo "erste Lieferung will neu laden" >&2; exit 1; }
+rm "$t"/pods/geo-adressen-?/aktiv "$t"/pods/geo-adressen-?/uebernommen "$t"/pods/geo-adressen-?/reload_url
 pruefe() { if ! eval "$1"; then echo "FEHLER: $2" >&2; exit 1; fi; }
 
 lauf

@@ -21,14 +21,24 @@ and a small typed client. No runtime dependencies.
 | `api-key` | public browser key | none |
 | `label`, `placeholder` | visible texts | `Adresse`, empty |
 | `lang` | `de` or `en` (status messages) | `de` |
-| `types` | comma separated: `street,address,poi,stop` | `street,address` |
+| `types` | comma separated: `street,address,poi,stop` | all four |
 | `city` | restrict to one city | none |
 | `lat`, `lon` | rank results near this point first | none |
-| `limit`, `min-chars`, `debounce` | results, minimum input, delay in ms | 8, 2, 250 |
+| `limit`, `min-chars`, `debounce` | results, minimum input, delay in ms | 10, 2, 250 |
+| `no-house-number` | take a street as it is, do not ask for the house number | not set |
+| `target-street`, `target-house-number`, `target-postcode`, `target-city` | CSS selectors of your own form fields to fill on selection | none |
 
-Events: `geo-select` (detail: the suggestion), `geo-error`. Choosing a street keeps the cursor behind the street name so that
-the house number can be typed. Keyboard: arrows, Enter, Escape. Colours: CSS variables `--geo-background`, `--geo-color`,
-`--geo-highlight`, `--geo-highlight-color`.
+Events: `geo-select` (detail: the chosen suggestion; for a house number `type: "address"`), `geo-error`. Method: `clear()`.
+
+What it does:
+
+- One list for streets, addresses, places and stops, with an icon per kind, a subtitle, distance and the typed words marked.
+- Choosing a street offers its house numbers; typing filters them, or take the street without number.
+- Keyboard (arrows, Enter, Escape closes, second Escape clears), mouse and touch; the list scrolls without selecting.
+- Clear button, loading, empty and error state with retry; late answers never overwrite newer ones.
+
+Colours and shape: CSS variables `--geo-background`, `--geo-color`, `--geo-muted`, `--geo-border`, `--geo-accent`,
+`--geo-highlight`, `--geo-highlight-color`, `--geo-radius`; parts `field`, `input`, `panel`.
 
 ```ts
 import { GeoClient } from "toyu-place-search";
@@ -36,6 +46,8 @@ const geo = new GeoClient({ apiUrl: "https://geo.example.org" });
 await geo.autocomplete("Holstenstr", { city: "Kiel", types: ["street"] });
 await geo.validate({ street: "Holstenstraße", houseNumber: "1", city: "Kiel" });
 await geo.reverse(54.3233, 10.1228);
+const [street] = await geo.autocomplete("Holstenstr", { types: ["street"] });
+await geo.houseNumbers({ street_id: street.street_id!, name: street.name });
 ```
 
 ## Browser keys

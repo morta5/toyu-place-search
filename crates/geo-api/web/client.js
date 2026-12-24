@@ -21,6 +21,10 @@ export class GeoClient {
     reverse(lat, lon, signal) {
         return this.get("/reverse", { latitude: lat, longitude: lon }, signal);
     }
+    /** All house numbers of a street returned by `autocomplete`, naturally sorted. */
+    houseNumbers(street, signal) {
+        return this.get("/house_numbers", { street_id: street.street_id, street: street.name }, signal);
+    }
     async get(path, params, signal) {
         const query = new URLSearchParams();
         for (const [k, v] of Object.entries(params))
@@ -36,6 +40,6 @@ export class GeoClient {
 export function formatSuggestion(s) {
     return {
         main: s.type === "address" && s.house_number ? `${s.name} ${s.house_number}` : s.name,
-        detail: [s.postal_code, s.city].filter(Boolean).join(" "),
+        detail: [s.type === "poi" ? s.address : undefined, [s.postal_code, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),
     };
 }

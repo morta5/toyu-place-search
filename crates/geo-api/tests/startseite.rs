@@ -48,19 +48,39 @@ async fn startseite_und_bibliothek_ohne_schluessel() {
         ("seite.js", "text/javascript"),
         ("seite.css", "text/css"),
         ("logo.png", "image/png"),
+        ("logo-dunkel.png", "image/png"),
+        ("favicon.png", "image/png"),
+        ("favicon-dunkel.png", "image/png"),
+        ("icons.js", "text/javascript"),
+        ("leaflet.js", "text/javascript"),
+        ("leaflet.css", "text/css"),
     ] {
         let (s, t, cors, _) = hole(&app, &format!("/web/{datei}"), "*/*").await;
         assert_eq!((s, cors.as_str()), (200, "*"), "{datei}");
         assert!(t.starts_with(typ), "{datei}: {t}");
     }
     assert_eq!(hole(&app, "/web/nichts", "*/*").await.0, 404);
+    // wie die alte Startseite: beide Sprachen, Adresssuche, Prüfung, Reverse Geocoding und die Bitte um einen Stern
+    for pfad in ["/", "/en"] {
+        let (s, _, _, text) = hole(&app, pfad, "text/html").await;
+        assert_eq!(s, 200, "{pfad}");
+        for teil in [
+            "<geo-address-search",
+            "id=\"pruefen\"",
+            "id=\"rueck\"",
+            "github.com/morta5/toyu-place-search",
+            "logo-dunkel.png",
+        ] {
+            assert!(text.contains(teil), "{pfad}: {teil}");
+        }
+    }
 }
 
 /// Die eingebetteten Dateien sind der Bau der Bibliothek (`cd js && npm run build`, dann kopieren).
 #[test]
 fn eingebettete_bibliothek_ist_aktuell() {
     let wurzel = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for datei in ["index.js", "element.js", "client.js"] {
+    for datei in ["index.js", "element.js", "client.js", "icons.js"] {
         let bau = wurzel.join("../../js/dist").join(datei);
         if let Ok(neu) = std::fs::read_to_string(bau) {
             let alt = std::fs::read_to_string(wurzel.join("web").join(datei)).unwrap();

@@ -11,7 +11,7 @@ use axum::{
     Json,
 };
 use geo_suche::{SuchAnfrage, Validierung};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 pub fn validierung_json(v: &Validierung) -> Value {
@@ -100,4 +100,32 @@ pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> R
     p.fertig()?;
     let idx = s.index.hole();
     Ok(Json(validierung_json(&geo_suche::reverse(&idx, lat, lon, max))))
+}
+
+/// Alle Hausnummern einer Straße aus `/autocomplete` (`street_id`), natürlich sortiert. `street` (der Straßenname) schützt vor einer
+/// veralteten Kennung nach einem Indexwechsel: passt er nicht, ist die Liste leer.
+pub async fn hausnummern(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Json<Value>, Ungueltig> {
+    let mut p = Params::aus(q.as_deref());
+    let id = p.text("street_id", 1, 10);
+    let name = p.text_opt("street", 256);
+    p.fertig()?;
+    let idx = s.index.hole();
+    let Some(id) = id.parse::<u32>().ok().filter(|i| *i < idx.anzahl_strassen()) else {
+        return Ok(Json(Value::Array(vec![])));
+    };
+    let strasse = idx.strasse(id);
+    if name.is_some_and(|n| n != strasse.name) {
+        return Ok(Json(Value::Array(vec![])));
+    }
+    let mut nummern: Vec<_> = idx.adressen_der_strasse(&strasse).collect();
+    nummern.sort_by_cached_key(|a| {
+        let zahl: String = a.hausnummer.chars().take_while(char::is_ascii_digit).collect();
+        (zahl.parse::<u32>().unwrap_or(u32::MAX), a.hausnummer.to_lowercase())
+    });
+    Ok(Json(Value::Array(
+        nummern
+            .iter()
+            .map(|a| json!({"house_number": a.hausnummer, "address_id": a.id, "latitude": a.lat, "longitude": a.lon}))
+            .collect(),
+    )))
 }

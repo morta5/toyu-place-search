@@ -145,10 +145,20 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     } else {
         vec![]
     };
-    for t in ziele.into_iter().filter(|t| match t.ziel.art {
-        ZielArt::Halt => arten & ART_HALT != 0,
-        ZielArt::Poi => arten & ART_POI != 0,
-    }) {
+    // Nennt die Eingabe (ohne Hausnummer) genau eine Straße, zählen nur Ziele, die so heißen (etwa die Haltestelle
+    // "Kieler Straße"), nicht die vielen, die dort bloß liegen
+    let strasse_genannt = anschrift.hausnummer.is_none()
+        && funde
+            .iter()
+            .any(|f| matches!(f.gegenstand, Gegenstand::Strasse(_)) && f.score >= 0.99);
+    for t in ziele
+        .into_iter()
+        .filter(|t| !strasse_genannt || t.score >= 0.75)
+        .filter(|t| match t.ziel.art {
+            ZielArt::Halt => arten & ART_HALT != 0,
+            ZielArt::Poi => arten & ART_POI != 0,
+        })
+    {
         funde.push(Fund {
             rang: t.rang,
             score: t.score,
@@ -194,6 +204,30 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    /// Wer eine Straße mit Ort eingibt, meint die Straße: keine Geschäfte, die nur dort liegen (gemeldet mit
+    /// "Kieler Straße Neumünster": Treffer "... Kieler Straße 515" und Ähnliches).
+    #[test]
+    fn strasse_mit_ort_bringt_keine_ziele_die_nur_dort_liegen() {
+        let f = suche(
+            kiel(),
+            &SuchAnfrage {
+                query: "Holstenstraße Kiel".into(),
+                limit: 10,
+                ..Default::default()
+            },
+        );
+        assert!(matches!(&f[0].gegenstand, Gegenstand::Strasse(s) if s.strasse.name == "Holstenstraße"));
+        for x in &f {
+            if let Gegenstand::Ziel(z) = &x.gegenstand {
+                assert!(
+                    z.name.contains("Holstenstraße"),
+                    "nur an der Straße gelegen: {}",
+                    z.name
+                );
+            }
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@ use std::{
 pub fn ist_offen(methode: &Method, pfad: &str) -> bool {
     let lesen = *methode == Method::GET;
     // Adresssuche und Geocoding (Nutzerentscheidung 30.11.2026)
-    (lesen && (matches!(pfad, "/autocomplete" | "/validate" | "/validate_voice" | "/reverse" | "/nominatim/search") || pfad.starts_with("/photon/")))
+    (lesen && (matches!(pfad, "/autocomplete" | "/validate" | "/validate_voice" | "/reverse" | "/house_numbers" | "/nominatim/search") || pfad.starts_with("/photon/")))
         // Routing, Verkehrslage, Meldungen lesen (Nutzerentscheidung 03.12.2026: lesend ohne Schlüssel).
         // `POST /route` berechnet nur und ändert nichts.
         || (matches!(pfad, "/route") && (lesen || *methode == Method::POST))
@@ -36,7 +36,7 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
         return None;
     }
     match pfad {
-        "/" | "/health" | "/health/ready" => None,
+        "/" | "/en" | "/health" | "/health/ready" => None,
         p if p.starts_with("/web/") && *methode == Method::GET => None,
         // die Telemetrie meldet sich mit dem JWT des Fahrers an (nicht mit einem API-Schlüssel)
         "/telemetry/ws" => None,
@@ -209,6 +209,7 @@ mod tests {
         let g = Method::GET;
         assert_eq!(benoetigtes_recht(&g, "/health"), None);
         assert_eq!(benoetigtes_recht(&g, "/autocomplete"), None, "offen");
+        assert_eq!(benoetigtes_recht(&g, "/house_numbers"), None, "offen");
         assert_eq!(benoetigtes_recht(&g, "/photon/api/"), None, "offen");
         assert!(ist_offen(&g, "/nominatim/search") && !ist_offen(&g, "/metrics"));
         assert_eq!(benoetigtes_recht(&g, "/traffic/incidents"), None, "Lesen offen");

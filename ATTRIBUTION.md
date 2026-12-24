@@ -12,3 +12,9 @@ An index you build contains data with its own terms; show the attribution wherev
 
 Esri and zHV data are **not included** here and are fetched from their publishers by your own build.
 An ODbL database you publish or serve carries the ODbL share-alike duties.
+
+## Parts of the start page and the JavaScript library
+
+- [Leaflet](https://leafletjs.com) 1.9.4, BSD-2-Clause, see `crates/geo-api/web/leaflet-LICENSE.txt`.
+- Icons: [Material Symbols](https://github.com/google/material-design-icons) (Google), Apache-2.0.
+- The toyu name and logo are trademarks of toyu connected GbR and not covered by the code licence.
