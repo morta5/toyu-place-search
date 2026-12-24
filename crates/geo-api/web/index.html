@@ -17,7 +17,7 @@
 <body>
 <div class="banner"><span>⭐ Gefällt Ihnen das Projekt? Geben Sie uns einen Stern auf GitHub!</span> <a class="knopf" href="https://github.com/morta5/toyu-place-search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.8 4.2.62a.75.75 0 0 1 .42 1.28l-3.04 2.96.72 4.18a.75.75 0 0 1-1.09.79L8 12.33l-3.76 1.97a.75.75 0 0 1-1.09-.79l.72-4.18L.83 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25Z"/></svg>Stern geben</a></div>
 <header>
-  <picture><source srcset="/web/logo-dunkel.png" media="(prefers-color-scheme: dark)"><img src="/web/logo.png" alt="toyu" width="90" height="40"></picture>
+  <picture><source srcset="/web/logo-dunkel.png" media="(prefers-color-scheme: dark)"><img src="/web/logo.png" alt="toyu" width="64" height="28"></picture>
   <b>Adresssuche</b>
   <nav><a href="/en" hreflang="en" lang="en">English</a> <a href="https://github.com/morta5/toyu-place-search">GitHub</a></nav>
 </header>
@@ -28,8 +28,8 @@
 <section id="demo">
   <h2>Demo</h2>
   <div class="reiter" role="tablist">
-    <button type="button" role="tab" id="r-suche" aria-controls="f-suche" aria-selected="true">Adresssuche</button>
-    <button type="button" role="tab" id="r-pruefen" aria-controls="f-pruefen" aria-selected="false">Adresse prüfen</button>
+    <button type="button" role="tab" id="r-suche" aria-controls="f-suche" aria-selected="true">Suche</button>
+    <button type="button" role="tab" id="r-pruefen" aria-controls="f-pruefen" aria-selected="false">Prüfen</button>
     <button type="button" role="tab" id="r-rueck" aria-controls="f-rueck" aria-selected="false">Reverse Geocoding</button>
   </div>
   <div id="f-suche" role="tabpanel" aria-labelledby="r-suche">
@@ -41,7 +41,7 @@
       <label>Straße<input name="street_name" required placeholder="Holstenstraße" autocomplete="off"></label>
       <label>Hausnummer<input name="house_number" required placeholder="1" autocomplete="off"></label>
       <label>Ort (optional)<input name="city" placeholder="Kiel" autocomplete="off"></label>
-      <button class="knopf haupt">Adresse prüfen</button>
+      <button class="knopf haupt">Prüfen</button>
     </form>
     <div class="ergebnis" id="e-pruefen" aria-live="polite"></div>
   </div>

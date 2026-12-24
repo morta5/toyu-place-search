@@ -46,6 +46,8 @@ async fn hausnummern_einer_strasse_natuerlich_sortiert_ohne_schluessel() {
     };
     assert!(n.windows(2).all(|w| zahl(w[0]) <= zahl(w[1])), "{n:?}");
     assert!(v[0]["latitude"].is_f64() && v[0]["address_id"].is_u64());
+    // die Postleitzahl gehört zur Adresse (eine lange Straße kann mehrere haben)
+    assert!(v[0].get("postal_code").is_some(), "{}", v[0]);
     // veraltete Kennung nach einem Indexwechsel: lieber nichts als die falsche Straße
     assert_eq!(
         json(&app, &format!("/house_numbers?street_id={id}&street=Andere"))

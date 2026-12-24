@@ -33,7 +33,9 @@ Events: `geo-select` (detail: the chosen suggestion; for a house number `type: "
 What it does:
 
 - One list for streets, addresses, places and stops, with an icon per kind, a subtitle, distance and the typed words marked.
-- Choosing a street offers its house numbers; typing filters them, or take the street without number.
+- After choosing a street the cursor stays where the house number goes; a typed number shows the one full address.
+- A number that is not in the data is taken as typed, at the position of the nearest known one, with `approximate: true`
+  (the same in `/validate` and `/autocomplete`).
 - Keyboard (arrows, Enter, Escape closes, second Escape clears), mouse and touch; the list scrolls without selecting.
 - Clear button, loading, empty and error state with retry; late answers never overwrite newer ones.
 

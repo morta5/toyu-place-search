@@ -105,7 +105,8 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
             let score = v.confidence.unwrap_or(1.0).clamp(0.0, 1.0);
             let abstand = v.distance_km.filter(|_| lage.is_some());
             funde.push(Fund {
-                rang: score * GEWICHT_ADRESSE,
+                // eine ungefähre Lage kostet Sicherheit, nicht den ersten Platz: die Anschrift ist, was eingegeben wurde
+                rang: if v.approximate { score / 0.9 } else { score } * GEWICHT_ADRESSE,
                 score,
                 abstand_km: abstand,
                 gegenstand: Gegenstand::Adresse(v),

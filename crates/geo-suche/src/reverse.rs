@@ -40,6 +40,7 @@ pub fn reverse(idx: &Index, lat: f64, lon: f64, max_km: Option<f64>) -> Validier
             distance_km: Some((d * 1000.0).round() / 1000.0),
             match_type: Some("reverse_address"),
             confidence: None,
+            approximate: false,
         };
     }
 

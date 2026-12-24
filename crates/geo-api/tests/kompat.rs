@@ -173,8 +173,21 @@ async fn k2_weicher_treffer_naechste_hausnummer() {
     )
     .await;
     assert_eq!(v["exists"], true);
-    assert_eq!(v["house_number"], "7");
+    // die eingegebene Nummer mit der Lage der nächsten bekannten (Nutzerentscheidung 24.12.2026)
+    assert_eq!(v["house_number"], "8");
     assert_eq!(v["match_type"], "nearest_house_number");
+    assert_eq!(v["approximate"], true);
+    assert!(v["latitude"].is_f64() && v.get("address_id").is_none(), "{v}");
+    let (_, a) = get(
+        &app,
+        &format!("/autocomplete?query={}&types=address", q("Hauptstraße 8, Teststadt")),
+    )
+    .await;
+    assert_eq!(
+        (a[0]["house_number"].as_str(), a[0]["approximate"].as_bool()),
+        (Some("8"), Some(true)),
+        "{a}"
+    );
 }
 
 #[tokio::test]
@@ -192,7 +205,7 @@ async fn k2_null_heisst_strasse_ohne_hausnummer() {
         (v["exists"].clone(), v["house_number"].clone()),
         (true.into(), "0".into())
     );
-    // Straße ohne Hausnummern, andere Nummer verlangt: weicher Treffer "0"
+    // Straße ohne Hausnummern, andere Nummer verlangt: die Nummer mit der Lage der Straße, als ungefähr markiert
     let (_, v) = get(
         &app,
         &format!(
@@ -203,8 +216,9 @@ async fn k2_null_heisst_strasse_ohne_hausnummer() {
     .await;
     assert_eq!(
         (v["exists"].clone(), v["house_number"].clone()),
-        (true.into(), "0".into())
+        (true.into(), "5".into())
     );
+    assert_eq!(v["approximate"], true);
 }
 
 #[tokio::test]
@@ -636,4 +650,17 @@ async fn route_fehlerbilder_keine_route_nicht_erreichbar_nicht_konfiguriert() {
         anfrage(&ohne, "GET", &format!("/route?{KISTE}"), None, None).await.0,
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+#[tokio::test]
+async fn ungefaehre_anschrift_steht_vorn_und_hat_keine_kennung() {
+    let app = testapp();
+    // auch zwischen Straßen und Orten steht die eingegebene Anschrift vorn
+    let (_, a) = get(&app, &format!("/autocomplete?query={}", q("Hauptstraße 8, Teststadt"))).await;
+    assert_eq!(
+        (a[0]["type"].as_str(), a[0]["house_number"].as_str()),
+        (Some("address"), Some("8")),
+        "{a}"
+    );
+    assert!(a[0].get("address_id").is_none(), "{a}");
 }

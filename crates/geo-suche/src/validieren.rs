@@ -18,6 +18,8 @@ pub struct Validierung {
     pub distance_km: Option<f64>,
     pub match_type: Option<&'static str>,
     pub confidence: Option<f64>,
+    /// Die Nummer ist nicht bekannt: Sie steht so wie eingegeben da, die Lage ist die der nächsten bekannten Nummer der Straße.
+    pub approximate: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,8 +105,11 @@ fn ergebnis(
         ..Default::default()
     };
     let (zielpunkt_lat, zielpunkt_lon);
+    // nur was wie eine Hausnummer aussieht, wird übernommen
+    let echt = hn != "0" && hn.starts_with(|c: char| c.is_ascii_digit());
     if hn == "0" || nummern.is_empty() {
-        v.house_number = Some("0".into());
+        v.house_number = Some(if echt { hn.into() } else { "0".into() });
+        v.approximate = echt;
         v.match_type = Some(if art == "exact" || art == "phonetic_voice" {
             art
         } else {
@@ -124,6 +129,11 @@ fn ergebnis(
         if normalisiere_hausnummer(&a.hausnummer) != normalisiere_hausnummer(hn) {
             v.match_type = Some("nearest_house_number");
             v.confidence = v.confidence.map(|c| (c * 0.9 * 100.0).round() / 100.0);
+            if echt {
+                v.address_id = None;
+                v.house_number = Some(hn.into());
+                v.approximate = true;
+            }
         }
         (zielpunkt_lat, zielpunkt_lon) = (a.lat, a.lon);
     }
@@ -236,7 +246,18 @@ mod tests {
         let v = validate(i, "Hauptstraße", "8", Some("Teststadt"), None, None);
         assert_eq!(
             (v.match_type, v.house_number.as_deref()),
-            (Some("nearest_house_number"), Some("7"))
+            (Some("nearest_house_number"), Some("8"))
+        );
+        // eine unbekannte Nummer bleibt die eingegebene, mit der Lage der nächsten bekannten und als ungefähr markiert
+        let sieben = validate(i, "Hauptstraße", "7", Some("Teststadt"), None, None);
+        let neun = validate(i, "Hauptstraße", "9", Some("Teststadt"), None, None);
+        assert_eq!(neun.house_number.as_deref(), Some("9"));
+        assert!(neun.approximate && !sieben.approximate);
+        assert!(neun.latitude.is_some() && neun.address_id.is_none());
+        let ohne = validate(i, "Straße ohne Hausnummern", "4", Some("Teststadt"), None, None);
+        assert_eq!(
+            (ohne.house_number.as_deref(), ohne.approximate, ohne.latitude.is_some()),
+            (Some("4"), true, true)
         );
         let v = validate(i, "Straße ohne Hausnummern", "0", Some("Teststadt"), None, None);
         assert_eq!(v.house_number.as_deref(), Some("0"));

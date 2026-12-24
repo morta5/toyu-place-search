@@ -8,7 +8,7 @@ body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--flaeche);color
 header,main,footer{max-width:46rem;margin:0 auto;padding:1rem}
 .banner{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;justify-content:center;padding:.6rem 1rem;background:var(--karte);border-bottom:1px solid var(--rand);font-size:.95rem}
 header{display:flex;align-items:center;gap:.75rem;font-size:1.2rem;flex-wrap:wrap}
-header img{display:block;width:90px;height:auto}
+header img{display:block;width:64px;height:auto}
 header nav{margin-inline-start:auto;display:flex;gap:1rem;font-size:1rem}
 h1{font-size:clamp(1.6rem,6vw,2.4rem);line-height:1.15;margin:.5rem 0;text-wrap:balance}
 h2{font-size:1.15rem;margin:0 0 .75rem}
@@ -21,8 +21,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{o
 .knopf{display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;padding:.4rem 1rem;border:2px solid var(--marke);border-radius:2rem;background:var(--karte);color:var(--text);font:600 .95rem system-ui,sans-serif;text-decoration:none;cursor:pointer}
 .knopf.haupt{background:var(--marke);color:var(--auf-marke)}
 .knopf svg{width:1rem;height:1rem;fill:currentColor}
-.reiter{display:flex;gap:.25rem;border-bottom:1px solid var(--rand);margin-bottom:1rem;overflow-x:auto}
-.reiter button{border:0;border-bottom:3px solid transparent;background:none;color:var(--leise);font:600 .95rem system-ui,sans-serif;padding:.6rem .7rem;cursor:pointer;white-space:nowrap}
+.reiter{display:flex;gap:.25rem;border-bottom:1px solid var(--rand);margin-bottom:1rem}
+.reiter button{flex:auto;min-width:0;border:0;border-bottom:3px solid transparent;background:none;color:var(--leise);font:600 .95rem/1.25 system-ui,sans-serif;padding:.6rem .35rem;cursor:pointer}
 .reiter button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--marke)}
 form{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem;align-items:end}
 label{font-size:.9rem}

@@ -109,49 +109,96 @@ const withNumbers = (url) => ({ status: 200, body: new URL(url).pathname === "/h
 const click = (e) => e.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
 const panel = (el) => el.shadowRoot.querySelector(".panel");
 
-test("choosing a street offers its house numbers, filtered while typing", async () => {
-  const { el, type, key, options, input } = mount();
+async function chooseStreet() {
+  const m = mount();
   answer = withNumbers;
-  let picked;
-  el.addEventListener("geo-select", (e) => (picked = e.detail));
+  m.picked = [];
+  m.el.addEventListener("geo-select", (e) => m.picked.push(e.detail));
+  m.type("Holsten");
+  await wait();
   calls.length = 0;
-  type("Holsten");
+  click(m.options()[0]);
   await wait();
-  click(options()[0]);
-  await wait();
-  assert.equal(picked, undefined, "not finished yet");
-  assert.equal(input.value, "Holstenstraße ");
-  assert.equal(calls[1].url.pathname, "/house_numbers");
-  assert.deepEqual(Object.fromEntries(calls[1].url.searchParams), { street_id: "1", street: "Holstenstraße" });
-  assert.equal(options().length, 5, "without number + four numbers");
-  type("Holstenstraße 10");
-  assert.deepEqual(options().slice(1).map((o) => o.textContent), ["10", "10a"]);
-  assert.equal(calls.length, 2, "filtering needs no request");
-  key("Enter");
-  assert.equal(picked.type, "address");
-  assert.equal(picked.address_id, 12);
-  assert.equal(picked.house_number, "10");
-  assert.equal(input.value, "Holstenstraße 10, 24103 Kiel");
-  assert.equal(panel(el).hidden, true);
+  // what a browser does when a key is pressed at the cursor
+  m.number = (n) => m.type(`Holstenstraße ${n}, 24103 Kiel`);
+  m.rows = () => m.options().map((o) => [o.querySelector(".title").textContent, o.querySelector(".sub").textContent.replace(/\u00a0/g, " ")]);
+  return m;
+}
+
+test("after a street the same input waits for the number", async () => {
+  const m = await chooseStreet();
+  assert.equal(m.picked.length, 0, "not finished yet");
+  assert.equal(m.input.value, "Holstenstraße , 24103 Kiel");
+  assert.equal(m.input.selectionStart, "Holstenstraße ".length);
+  assert.deepEqual(m.rows(), [["Hausnummer eingeben", "Holstenstraße, 24103 Kiel · antippen: ohne Hausnummer"]]);
+  click(m.options()[0]);
+  assert.equal(m.picked[0].type, "street");
+  assert.equal(m.input.value, "Holstenstraße, 24103 Kiel");
 });
 
-test("a street can be taken without number; other text leaves the number step", async () => {
-  const { el, type, options } = mount();
+test("a typed number shows exactly one full address, taken with Enter", async () => {
+  const m = await chooseStreet();
+  m.number("10a");
+  assert.deepEqual(m.rows(), [["Holstenstraße 10a", "24103 Kiel"]]);
+  m.number("10 A");
+  assert.deepEqual(m.rows(), [["Holstenstraße 10a", "24103 Kiel"]]);
+  m.number("10");
+  assert.deepEqual(m.rows(), [["Holstenstraße 10", "24103 Kiel"]]);
+  m.key("Enter");
+  assert.equal(m.picked[0].type, "address");
+  assert.equal(m.picked[0].address_id, 12);
+  assert.equal(m.input.value, "Holstenstraße 10, 24103 Kiel");
+  assert.equal(panel(m.el).hidden, true);
+  assert.equal(calls.length, 1, "the numbers of the street are loaded once");
+});
+
+test("the postcode of the address wins over the one of the street", async () => {
+  const m = await chooseStreet();
+  numbers[0].postal_code = "24105";
+  const n = await chooseStreet();
+  n.number("1");
+  assert.deepEqual(n.rows(), [["Holstenstraße 1", "24105 Kiel"]]);
+  n.key("Enter");
+  assert.equal(n.picked[0].postal_code, "24105");
+  assert.equal(n.input.value, "Holstenstraße 1, 24105 Kiel");
+  delete numbers[0].postal_code;
+});
+
+test("an unknown number is a normal result at the nearest known one, same side first", async () => {
+  numbers.forEach((n, i) => { n.latitude = 54 + i; });
+  const m = await chooseStreet();
+  m.number("8");
+  assert.deepEqual(m.rows(), [["Holstenstraße 8", "24103 Kiel"]]);
+  m.key("Enter");
+  assert.equal(m.picked[0].house_number, "8");
+  assert.equal(m.picked[0].approximate, true);
+  assert.equal(m.picked[0].address_id, undefined);
+  assert.equal(m.picked[0].latitude, 55, "number 10 is on the same side, 1 and 2 are not equally near");
+  assert.equal(m.input.value, "Holstenstraße 8, 24103 Kiel");
+  const n = await chooseStreet();
+  n.type("Holstenstraße , 24103 Kiel2b");
+  assert.equal(n.input.value, "Holstenstraße 2b, 24103 Kiel");
+  n.key("Enter");
+  assert.equal(n.picked[0].latitude, 57, "2b lies at 2");
+});
+
+test("a street without any known number gives the street position", async () => {
+  const m = await chooseStreet();
+  answer = (url) => ({ status: 200, body: new URL(url).pathname === "/house_numbers" ? [] : [street, address] });
+  m.type("Holst");
+  await wait();
+  click(m.options()[0]);
+  await wait();
+  m.number("4");
+  m.key("Enter");
+  assert.deepEqual([m.picked[0].house_number, m.picked[0].latitude, m.picked[0].approximate], ["4", 54.3, true]);
   answer = withNumbers;
-  let picked;
-  el.addEventListener("geo-select", (e) => (picked = e.detail));
-  type("Holsten");
-  await wait();
-  click(options()[0]);
-  await wait();
-  click(options()[0]);
-  assert.equal(picked.type, "street");
-  type("Holsten");
-  await wait();
-  click(options()[0]);
-  await wait();
+});
+
+test("other text leaves the number entry", async () => {
+  const m = await chooseStreet();
   calls.length = 0;
-  type("Holstenstraße Kiel");
+  m.type("Holstenstraße Lübeck");
   await wait();
   assert.equal(calls[0].url.pathname, "/autocomplete");
 });
@@ -193,7 +240,7 @@ test("rows show an icon by kind, a subtitle and the typed words marked; duplicat
   assert.deepEqual(rows.map((r) => r.querySelector("[data-icon]").dataset.icon), ["route", "stop", "restaurant"]);
   assert.equal(rows[1].querySelector(".sub").textContent, "Haltestelle · Neumünster");
   assert.equal(rows[1].querySelector(".side").textContent, "250 m");
-  assert.equal(rows[2].querySelector(".sub").textContent, "Essen & Trinken · Kieler Straße 5, 24536 Neumünster");
+  assert.equal(rows[2].querySelector(".sub").textContent.replace(/\u00a0/g, " "), "Essen & Trinken · Kieler Straße 5, 24536 Neumünster");
   assert.deepEqual([...rows[1].querySelectorAll("mark")].map((m) => m.textContent), ["Kiel"]);
   answer = () => ({ status: 200, body: [street, address] });
 });

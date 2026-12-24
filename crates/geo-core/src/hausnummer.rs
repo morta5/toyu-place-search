@@ -38,13 +38,15 @@ pub fn finde_naechste_hausnummer<'a, S: AsRef<str>>(ziel: &str, verfuegbar: &'a 
     let Some(zahl) = hausnummer_zahl(ziel) else {
         return Some(verfuegbar[0].as_ref());
     };
-    let mut beste: Option<(u64, &str)> = None;
+    let mut beste: Option<((u64, u64), &str)> = None;
     for h in verfuegbar {
         let Some(z) = hausnummer_zahl(h.as_ref()) else { continue };
         let abstand = (i64::from(z) - i64::from(zahl)).unsigned_abs();
+        // die andere Straßenseite erst, wenn es auf dieser keine Nummer gibt
+        let rang = (abstand % 2, abstand);
         // gleiche Zahl (Abstand 0) gewinnt; bei Gleichstand die erste in der Liste
-        if beste.map_or(true, |(a, _)| abstand < a) {
-            beste = Some((abstand, h.as_ref()));
+        if beste.map_or(true, |(a, _)| rang < a) {
+            beste = Some((rang, h.as_ref()));
         }
     }
     beste.map(|(_, h)| h).or(Some(verfuegbar[0].as_ref()))
@@ -80,6 +82,14 @@ mod tests {
         ] {
             assert_eq!(normalisiere_hausnummer(e), s);
         }
+    }
+
+    /// Unbekannte Nummern bekommen die Lage der nächsten bekannten: zuerst auf derselben Straßenseite (gerade/ungerade).
+    #[test]
+    fn naechste_bevorzugt_dieselbe_strassenseite() {
+        assert_eq!(finde_naechste_hausnummer("8", &["7", "12"]), Some("12"));
+        assert_eq!(finde_naechste_hausnummer("12a", &["11", "12", "14"]), Some("12"));
+        assert_eq!(finde_naechste_hausnummer("5", &["4", "8"]), Some("4"));
     }
 
     #[test]

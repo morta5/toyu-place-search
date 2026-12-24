@@ -5,21 +5,24 @@ import { ICONS } from "./icons.js";
 const TEXT = {
   de: {
     none: "Keine Treffer", down: "Adresssuche nicht erreichbar", retry: "Erneut versuchen", loading: "Suche …",
-    count: (n: number) => `${n} Vorschläge`, clear: "Eingabe löschen", number: "Hausnummer eingeben oder wählen",
-    without: "Ohne Hausnummer übernehmen", noNumber: "Keine passende Hausnummer", stop: "Haltestelle", street: "Straße",
+    count: (n: number) => `${n} Vorschläge`, clear: "Eingabe löschen", number: "Hausnummer eingeben", tapStreet: "antippen: ohne Hausnummer",
+    stop: "Haltestelle", street: "Straße",
     addNumber: "Hausnummer",
     kind: { essen_trinken: "Essen & Trinken", einkaufen: "Einkaufen", gesundheit: "Gesundheit", dienstleistung: "Dienstleistung",
       freizeit: "Freizeit", verkehr: "Verkehr", unterkunft: "Unterkunft", bildung: "Bildung", ort: "Ort" } as Record<string, string>,
   },
   en: {
     none: "No results", down: "Address search unavailable", retry: "Try again", loading: "Searching …",
-    count: (n: number) => `${n} suggestions`, clear: "Clear input", number: "Type or pick a house number",
-    without: "Use street without number", noNumber: "No matching house number", stop: "Stop", street: "Street",
+    count: (n: number) => `${n} suggestions`, clear: "Clear input", number: "Enter the house number", tapStreet: "tap to use without number",
+    stop: "Stop", street: "Street",
     addNumber: "house no.",
     kind: { essen_trinken: "Food & drink", einkaufen: "Shopping", gesundheit: "Health", dienstleistung: "Services",
       freizeit: "Leisure", verkehr: "Transport", unterkunft: "Accommodation", bildung: "Education", ort: "Place" } as Record<string, string>,
   },
 };
+
+/** Postcode and city stay on one line. */
+const keep = (detail: string) => detail.replace(/(\d{4,6}) /g, "$1\u00a0");
 
 /** What a house number may look like while it is typed: `12`, `12a`, `12 a`, `12-14`, `12/1`. */
 const NUMBER = /^\d{0,5}\s?[a-zA-Z]?(\s?[-/]\s?\d{0,5}[a-zA-Z]?)?$/;
@@ -49,9 +52,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .panel{position:absolute;left:0;right:0;z-index:1000;margin-top:.35rem;background:var(--_bg);color:var(--_fg);
   border:1px solid var(--_line);border-radius:var(--_radius);box-shadow:0 10px 30px rgb(0 0 0/.22);overflow:hidden}
 .panel[hidden]{display:none}
-.head{padding:.6rem .9rem;border-bottom:1px solid var(--_line);font-size:.9em;color:var(--_muted)}
-.head b{display:block;color:var(--_fg)}
-.head[hidden],.message[hidden]{display:none}
+.message[hidden]{display:none}
 ul{margin:0;padding:0;list-style:none;max-height:24rem;overflow-y:auto;
   overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 li{display:flex;align-items:center;gap:.75rem;min-height:3rem;padding:.45rem .75rem;cursor:pointer;box-sizing:border-box;
@@ -68,9 +69,6 @@ li:hover,li[aria-selected="true"]{background:var(--_hover);color:var(--_hfg)}
 .sub{display:block;font-size:.85em;color:var(--_muted);overflow-wrap:anywhere}
 .side{flex:none;font-size:.75em;color:var(--_muted);white-space:nowrap}
 .pill{border:1px solid var(--_accent);border-radius:2rem;padding:.2rem .6rem;color:var(--_fg)}
-ul.numbers{display:grid;grid-template-columns:repeat(auto-fill,minmax(4rem,1fr));gap:.4rem;padding:.6rem}
-ul.numbers li{justify-content:center;border:1px solid var(--_line);border-radius:10px;padding:.25rem;font-weight:600}
-ul.numbers li.skip{grid-column:1/-1;justify-content:flex-start;gap:.75rem;padding:.45rem .75rem}
 .message{padding:.8rem .9rem;color:var(--_muted)}
 .message button{text-decoration:underline;color:var(--_fg);min-height:2.5rem;padding:0 .5rem}
 .status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -116,7 +114,32 @@ const CATEGORY_ICON: Record<string, keyof typeof ICONS> = {
   essen_trinken: "restaurant", einkaufen: "shopping_basket", unterkunft: "luggage", verkehr: "directions_bus",
 };
 
-type Row = { kind: "suggestion"; suggestion: Suggestion } | { kind: "number"; number: HouseNumber } | { kind: "without" };
+/** `hint` takes the chosen street without number when picked. */
+/** A house number to show: known ones carry their `address_id`, others are marked `approximate`. */
+type TypedNumber = Omit<HouseNumber, "address_id"> & { address_id?: number; approximate?: boolean };
+
+/** The known number, or the typed one at the position of the nearest known number (same side of the street first). */
+function place(typed: string, numbers: HouseNumber[], street: Suggestion): TypedNumber {
+  const plain = (n: string) => n.replace(/\s+/g, "").toLowerCase();
+  const known = numbers.find((n) => plain(n.house_number) === plain(typed));
+  if (known) return known;
+  const wanted = parseInt(typed, 10);
+  let near: HouseNumber | undefined;
+  let best = Infinity;
+  for (const n of numbers) {
+    const distance = Math.abs(parseInt(n.house_number, 10) - wanted);
+    // every number of the other side ranks behind every number of this side
+    const rank = (distance % 2) * 1e6 + distance;
+    if (rank < best) [best, near] = [rank, n];
+  }
+  const { latitude, longitude, postal_code } = near ?? street;
+  return { house_number: typed, latitude, longitude, postal_code, approximate: true };
+}
+
+type Row =
+  | { kind: "suggestion"; suggestion: Suggestion }
+  | { kind: "number"; number: TypedNumber }
+  | { kind: "hint" };
 
 let counter = 0;
 
@@ -124,7 +147,6 @@ export function createElementClass(): CustomElementConstructor {
   return class GeoAddressSearch extends HTMLElement {
     private input!: HTMLInputElement;
     private panel!: HTMLElement;
-    private head!: HTMLElement;
     private list!: HTMLUListElement;
     private message!: HTMLElement;
     private status!: HTMLElement;
@@ -176,13 +198,12 @@ export function createElementClass(): CustomElementConstructor {
       this.clearButton.hidden = true;
       const field = el("div", "field", svg("search"), this.input, this.spinner, this.clearButton);
       field.setAttribute("part", "field");
-      this.head = el("div", "head");
       this.list = document.createElement("ul");
       this.list.id = `${id}-list`;
       this.list.setAttribute("role", "listbox");
       this.list.setAttribute("aria-label", label.textContent);
       this.message = el("div", "message");
-      this.panel = el("div", "panel", this.head, this.list, this.message);
+      this.panel = el("div", "panel", this.list, this.message);
       this.panel.setAttribute("part", "panel");
       this.panel.hidden = true;
       this.status = el("div", "status");
@@ -259,8 +280,7 @@ export function createElementClass(): CustomElementConstructor {
     private typed(): void {
       this.clearButton.hidden = !this.input.value;
       if (this.street) {
-        const rest = this.input.value.startsWith(this.street.name) ? this.input.value.slice(this.street.name.length).trim() : null;
-        if (rest !== null && NUMBER.test(rest)) return this.showNumbers();
+        if (this.typedNumber() !== null) return this.showNumber();
         this.street = this.numbers = undefined;
         this.cancel();
       }
@@ -327,16 +347,40 @@ export function createElementClass(): CustomElementConstructor {
       );
     }
 
+    /** "Street 12, 12345 City": the number goes between street and city, where the cursor is put. */
     private askNumber(street: Suggestion): void {
       this.cancel();
       this.street = street;
       this.numbers = undefined;
-      this.value = `${street.name} `;
+      this.writeNumber("");
       this.input.focus();
-      this.input.setSelectionRange(this.input.value.length, this.input.value.length);
-      this.showNumbers();
+      this.showNumber();
       this.status.textContent = this.text.number;
       this.loadNumbers();
+    }
+
+    private writeNumber(number: string): void {
+      const { detail } = formatSuggestion(this.street!);
+      this.value = `${this.street!.name} ${number}${detail ? `, ${detail}` : ""}`;
+      const cursor = this.street!.name.length + 1 + number.length;
+      this.input.setSelectionRange(cursor, cursor);
+    }
+
+    /** The number in the input, or `null` if the input is no longer the chosen street with a number. */
+    private typedNumber(): string | null {
+      const { name } = this.street!;
+      const { detail } = formatSuggestion(this.street!);
+      const value = this.input.value;
+      if (!value.startsWith(name)) return null;
+      let rest = value.slice(name.length);
+      const tail = detail ? `, ${detail}` : "";
+      if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
+      else if (tail && rest.startsWith(` ${tail}`) && NUMBER.test(rest.slice(tail.length + 1).trim())) {
+        // the cursor was at the end: move the number to its place
+        rest = rest.slice(tail.length + 1);
+        this.writeNumber(rest.trim());
+      }
+      return NUMBER.test(rest.trim()) ? rest.trim() : null;
     }
 
     private loadNumbers(): void {
@@ -345,24 +389,23 @@ export function createElementClass(): CustomElementConstructor {
         (client, signal) => client.houseNumbers({ street_id: street.street_id!, name: street.name }, signal),
         (numbers) => {
           this.numbers = numbers;
-          this.showNumbers();
+          this.showNumber();
         },
         () => this.loadNumbers(),
       );
     }
 
-    private showNumbers(): void {
-      const street = this.street!;
-      const typed = this.input.value.slice(street.name.length).replace(/\s+/g, "").toLowerCase();
-      const found = (this.numbers ?? []).filter((n) => n.house_number.replace(/\s+/g, "").toLowerCase().startsWith(typed));
-      this.render([{ kind: "without" }, ...found.map((number) => ({ kind: "number", number }) as Row)]);
-      this.head.replaceChildren(el("b", "", `${street.name}, ${formatSuggestion(street).detail}`), this.text.number);
-      this.head.hidden = false;
-      if (!this.numbers) this.note(this.text.loading);
-      else if (!found.length) this.note(this.text.noNumber);
-      // Enter takes an exact match
-      const exact = this.rows.findIndex((r) => r.kind === "number" && r.number.house_number.replace(/\s+/g, "").toLowerCase() === typed);
-      if (exact >= 0) this.highlight(exact);
+    /** Exactly one row: the hint, or the full address with the number as typed. */
+    private showNumber(): void {
+      const typed = this.typedNumber()!;
+      if (!/\d/.test(typed)) this.render([{ kind: "hint" }]);
+      else if (this.numbers) {
+        this.render([{ kind: "number", number: place(typed, this.numbers, this.street!) }]);
+        this.highlight(0);
+      } else {
+        this.render([]);
+        this.note(this.text.loading);
+      }
       this.open();
     }
 
@@ -384,14 +427,15 @@ export function createElementClass(): CustomElementConstructor {
 
     private row(row: Row, query: string): HTMLElement {
       const item = el("li", "");
-      if (row.kind === "number") {
-        item.append(row.number.house_number);
-        item.setAttribute("aria-label", `${this.street!.name} ${row.number.house_number}`);
-        return item;
-      }
-      if (row.kind === "without") {
-        item.className = "skip";
-        item.append(el("span", "icon", svg("route")), el("span", "texts", el("span", "title", this.text.without)));
+      if (row.kind !== "suggestion") {
+        const { name } = this.street!;
+        const street = formatSuggestion(this.street!).detail;
+        const detail = row.kind === "number" && row.number.postal_code ? formatSuggestion({ ...this.street!, ...row.number, postal_code: row.number.postal_code }).detail : street;
+        const [title, sub] =
+          row.kind === "number"
+            ? [`${name} ${row.number.house_number}`, detail]
+            : [this.text.number, `${[name, street].filter(Boolean).join(", ")} · ${this.text.tapStreet}`];
+        item.append(el("span", "icon", svg(row.kind === "number" ? "location_on" : "route")), el("span", "texts", el("span", "title", title), el("span", "sub", keep(sub))));
         return item;
       }
       const s = row.suggestion;
@@ -401,7 +445,7 @@ export function createElementClass(): CustomElementConstructor {
       symbol.dataset.icon = icon;
       symbol.setAttribute("aria-hidden", "true");
       const kind = s.type === "stop" ? this.text.stop : s.type === "poi" ? this.text.kind[s.category ?? ""] : s.type === "street" ? this.text.street : "";
-      item.append(symbol, el("span", "texts", el("span", "title", ...marked(main, query)), el("span", "sub", [kind, detail].filter(Boolean).join(" · "))));
+      item.append(symbol, el("span", "texts", el("span", "title", ...marked(main, query)), el("span", "sub", keep([kind, detail].filter(Boolean).join(" · ")))));
       if (s.distance_km != null) {
         const km = s.distance_km < 1 ? `${Math.round(s.distance_km * 1000)} m` : `${s.distance_km.toFixed(1)} km`;
         item.append(el("span", "side", this.text === TEXT.de ? km.replace(".", ",") : km));
@@ -418,9 +462,7 @@ export function createElementClass(): CustomElementConstructor {
       this.rows = rows;
       this.active = -1;
       this.input.removeAttribute("aria-activedescendant");
-      this.head.hidden = true;
       this.message.hidden = true;
-      this.list.className = this.street ? "numbers" : "";
       const query = this.input.value;
       this.list.replaceChildren(
         ...rows.map((row, i) => {
@@ -495,9 +537,10 @@ export function createElementClass(): CustomElementConstructor {
       if (!row) return;
       if (row.kind === "number") {
         const { street_id, name, city, postal_code } = this.street!;
-        return this.finish({ type: "address", street_id, name, city, postal_code, ...row.number });
+        const { postal_code: own, ...number } = row.number;
+        return this.finish({ type: "address", street_id, name, city, postal_code: own ?? postal_code, ...number });
       }
-      if (row.kind === "without") return this.finish(this.street!);
+      if (row.kind !== "suggestion") return this.finish(this.street!);
       if (row.suggestion.type === "street" && this.asksNumbers(row.suggestion)) return this.askNumber(row.suggestion);
       this.finish(row.suggestion);
     }

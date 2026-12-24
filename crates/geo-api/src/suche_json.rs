@@ -73,7 +73,8 @@ pub(crate) fn autocomplete_eintrag(f: &Fund) -> Value {
             "distance_km": abstand,
             "match_score": score,
         }),
-        Gegenstand::Adresse(v) => json!({
+        Gegenstand::Adresse(v) => {
+            let mut e = json!({
             "type": "address",
             "address_id": v.address_id,
             "name": v.street_name,
@@ -84,7 +85,13 @@ pub(crate) fn autocomplete_eintrag(f: &Fund) -> Value {
             "longitude": v.longitude,
             "distance_km": abstand,
             "match_score": score,
-        }),
+            });
+            if v.approximate {
+                e["approximate"] = true.into();
+                e.as_object_mut().map(|m| m.remove("address_id"));
+            }
+            e
+        }
         Gegenstand::Ziel(z) => {
             let mut m = Map::new();
             let mut setze = |k: &str, v: Value| {

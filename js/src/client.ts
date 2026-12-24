@@ -19,6 +19,8 @@ export interface Suggestion {
   category?: string;
   /** POIs: finer kind, e.g. `supermarket`, and street plus number. */
   subtype?: string;
+  /** The house number is not known: it is the typed one, the position is that of the nearest known number. */
+  approximate?: boolean;
   brand?: string;
   address?: string | null;
 }
@@ -28,6 +30,7 @@ export interface HouseNumber {
   address_id: number;
   latitude: number;
   longitude: number;
+  postal_code?: string | null;
 }
 
 export interface Address {
@@ -41,6 +44,7 @@ export interface Address {
   longitude?: number;
   match_type?: string;
   confidence?: number;
+  approximate?: boolean;
 }
 
 export interface ClientOptions {

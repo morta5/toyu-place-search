@@ -32,6 +32,7 @@ pub fn validierung_json(v: &Validierung) -> Value {
     setze("distance_km", v.distance_km.map(Into::into));
     setze("match_type", v.match_type.map(Into::into));
     setze("confidence", v.confidence.map(Into::into));
+    setze("approximate", v.approximate.then(|| true.into()));
     Value::Object(m)
 }
 
@@ -125,7 +126,10 @@ pub async fn hausnummern(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) 
     Ok(Json(Value::Array(
         nummern
             .iter()
-            .map(|a| json!({"house_number": a.hausnummer, "address_id": a.id, "latitude": a.lat, "longitude": a.lon}))
+            .map(|a| {
+                json!({"house_number": a.hausnummer, "address_id": a.id, "latitude": a.lat, "longitude": a.lon,
+                "postal_code": a.plz.as_ref().or(strasse.plz.as_ref())})
+            })
             .collect(),
     )))
 }
