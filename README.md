@@ -17,7 +17,7 @@ You may use `geo-search.toyumobility.de` for address search, free of charge and 
 * No scraping and no bulk queries (for example geocoding a whole address list).
 * Requests come directly from your users' browsers or apps, not through your own server or a proxy.
 
-The limit is 1200 requests per minute per IP address. We give no availability guarantee, and we may limit or block access at any
+We give no availability guarantee, and we may limit or block access at any
 time. For anything else, run your own server with the image below.
 
 ## Quick start: all of Germany

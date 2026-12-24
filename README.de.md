@@ -17,7 +17,7 @@ Sie dürfen `geo-search.toyumobility.de` kostenlos und ohne Schlüssel für die 
 * Kein Scraping und keine Massenabfragen (zum Beispiel eine ganze Adressliste geokodieren).
 * Die Anfragen kommen direkt aus dem Browser oder der App Ihrer Nutzer, nicht über Ihren Server oder einen Proxy.
 
-Die Grenze liegt bei 1200 Anfragen pro Minute je IP-Adresse. Wir sagen keine Verfügbarkeit zu und können den Zugriff jederzeit
+Wir sagen keine Verfügbarkeit zu und können den Zugriff jederzeit
 begrenzen oder sperren. Für alles andere betreiben Sie bitte einen eigenen Server mit dem Image unten.
 
 ## Schnellstart: ganz Deutschland
