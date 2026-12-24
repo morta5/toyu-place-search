@@ -58,7 +58,15 @@ fn rund(x: f64, stellen: f64) -> f64 {
 }
 
 /// Eintrag der Antwortliste von `/autocomplete`.
-pub(crate) fn autocomplete_eintrag(f: &Fund) -> Value {
+pub(crate) fn autocomplete_mit_staat(f: &Fund, idx: &geo_index::Index) -> Value {
+    let mut e = autocomplete_eintrag(f);
+    if let Some((code, _)) = idx.staat(f.staat) {
+        e["country_code"] = code.into();
+    }
+    e
+}
+
+fn autocomplete_eintrag(f: &Fund) -> Value {
     let abstand = f.abstand_km.map(|d| rund(d, 100.0));
     let score = rund(f.score, 10_000.0);
     match &f.gegenstand {
@@ -203,13 +211,11 @@ pub(crate) fn photon_feature(f: &Fund) -> Option<Value> {
     })
 }
 
-/// `country` und `countrycode` aus dem Index; fehlen beide, wenn der Bestand keinem Staat zugeordnet ist.
-pub(crate) fn mit_staat(mut features: Vec<Value>, meta: &geo_index::Meta) -> Vec<Value> {
-    if !meta.staat_code.is_empty() {
-        for f in &mut features {
-            f["properties"]["country"] = meta.staat_name.clone().into();
-            f["properties"]["countrycode"] = meta.staat_code.clone().into();
-        }
+/// `country` und `countrycode` aus dem Index; fehlen beide, wenn der Satz keinem Staat zugeordnet ist.
+pub(crate) fn mit_staat(mut feature: Value, idx: &geo_index::Index, staat: u16) -> Value {
+    if let Some((code, name)) = idx.staat(staat) {
+        feature["properties"]["country"] = name.into();
+        feature["properties"]["countrycode"] = code.into();
     }
-    features
+    feature
 }

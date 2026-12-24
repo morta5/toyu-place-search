@@ -126,6 +126,7 @@ pub fn lese_zhv_csv<R: Read>(quelle: R) -> Result<ZhvErgebnis> {
             lon: lo,
             land: land_aus_dhid(id),
             stop_id: Some(id.to_string()),
+            staat: 0,
         });
     }
     e.zusammengefasst = zusammenfassen(&mut e.halte);

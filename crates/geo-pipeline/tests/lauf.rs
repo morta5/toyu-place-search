@@ -604,6 +604,7 @@ fn index_mit_haltestellen(dir: &std::path::Path, n: usize) -> PathBuf {
             lon: 10.0,
             land: Some(Land::SH),
             stop_id: Some(format!("de:01002:{i}")),
+            staat: 0,
         })
         .collect();
     let b = geo_merge::Bestand {
@@ -739,4 +740,31 @@ fn laenderauszuege_aus_einem_verzeichnis_statt_eines_zweiten_downloads() {
     let p = lauf(&c, &Alarm::neu(None, None));
     assert_eq!(p.ergebnis, "aktiv", "{:?}", p.begruendung);
     assert!(datei.is_file(), "der Spiegel bleibt unangetastet");
+}
+
+#[test]
+fn mehrere_auszuege_werden_geladen_und_in_einen_index_gebaut() {
+    let u = umgebung();
+    let pbf = std::fs::read(&u.pbf).unwrap();
+    let s = server(vec![("/a.osm.pbf", 200, pbf.clone()), ("/b.osm.pbf", 200, pbf)]);
+    let mut cfg = einstellungen(&u);
+    cfg.osm = OsmQuelle::Mehrere(vec![
+        (format!("{}/a.osm.pbf", s.adresse), None),
+        (
+            format!("{}/b.osm.pbf", s.adresse),
+            Some(("XX".into(), "Testland".into())),
+        ),
+    ]);
+    cfg.amtlich_csv = vec![];
+    cfg.schwellen = Schwellen::default();
+    cfg.schwellen.erwartete_laender = vec![];
+    cfg.rauchtests = vec![];
+    let p = lauf(&cfg, &Alarm::neu(None, None));
+    assert_eq!(p.ergebnis, "aktiv", "{:?}", p.begruendung);
+    let index = geo_index::Index::open(&cfg.wurzel.join("aktiv/index")).unwrap();
+    assert!(
+        index.meta.staaten.iter().any(|s| s.0 == "XX"),
+        "{:?}",
+        index.meta.staaten
+    );
 }

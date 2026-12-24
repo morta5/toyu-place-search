@@ -57,6 +57,8 @@ test("client validate and reverse; errors carry the status", async () => {
 
 test("formatting", () => {
   assert.deepEqual(formatSuggestion(address), { main: "Holstenstraße 10", detail: "24103 Kiel" });
+  assert.equal(formatSuggestion({ ...address, country_code: "DE" }).main, "Holstenstraße 10");
+  assert.equal(formatSuggestion({ ...address, country_code: "US", name: "Main Street" }).main, "10 Main Street");
   assert.deepEqual(formatSuggestion({ type: "stop", name: "Kiel Hbf", city: "Kiel" }), { main: "Kiel Hbf", detail: "Kiel" });
 });
 
@@ -295,6 +297,14 @@ test("a late answer never overwrites a newer one; names are text, not HTML", asy
   assert.match(options()[0].textContent, /<img src=x/);
   assert.equal(options()[0].querySelector("img"), null);
   answer = () => ({ status: 200, body: [street, address] });
+});
+
+test("the countrycode attribute restricts the search", async () => {
+  calls.length = 0;
+  const { type } = mount({ countrycode: "at" });
+  type("Holst");
+  await wait();
+  assert.equal(calls[0].url.searchParams.get("countrycode"), "at");
 });
 
 test("errors are announced and nothing breaks", async () => {

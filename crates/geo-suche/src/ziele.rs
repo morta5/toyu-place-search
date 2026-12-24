@@ -465,6 +465,12 @@ pub(crate) fn suche_ziele_mit(
             .then_with(|| a.ziel.name.cmp(&b.ziel.name))
             .then_with(|| a.ziel.id.cmp(&b.ziel.id))
     });
+    // eine Ortschaft steht unter mehreren Namen im Index, in der Liste aber nur einmal (der beste gewinnt)
+    let mut gesehen = std::collections::HashSet::new();
+    treffer.retain(|t| {
+        geo_core::ort_gewicht(&t.ziel.unterart).is_none()
+            || gesehen.insert((t.ziel.lat.to_bits(), t.ziel.lon.to_bits()))
+    });
     treffer.truncate(limit);
     treffer
 }
@@ -488,6 +494,7 @@ mod tests {
             lon,
             land: None,
             stop_id: None,
+            staat: 0,
         }
     }
 
@@ -635,6 +642,7 @@ mod tests {
             art,
             name: name.into(),
             marke: marke.map(Into::into),
+            staat: 0,
             stop_id: None,
             kategorie: Kategorie::Einkaufen,
             unterart: unterart.into(),

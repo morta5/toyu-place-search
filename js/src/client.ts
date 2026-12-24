@@ -23,6 +23,8 @@ export interface Suggestion {
   approximate?: boolean;
   brand?: string;
   address?: string | null;
+  /** ISO 3166-1 alpha-2 */
+  country_code?: string;
 }
 
 export interface HouseNumber {
@@ -45,6 +47,7 @@ export interface Address {
   match_type?: string;
   confidence?: number;
   approximate?: boolean;
+  country_code?: string;
 }
 
 export interface ClientOptions {
@@ -60,6 +63,8 @@ export interface SearchOptions {
   near?: { lat: number; lon: number };
   limit?: number;
   types?: SuggestionType[];
+  /** Only results of this country (ISO 3166-1 alpha-2). */
+  countryCode?: string;
   signal?: AbortSignal;
 }
 
@@ -76,7 +81,7 @@ export class GeoClient {
   autocomplete(query: string, o: SearchOptions = {}): Promise<Suggestion[]> {
     return this.get<Suggestion[]>(
       "/autocomplete",
-      { query, city: o.city, latitude: o.near?.lat, longitude: o.near?.lon, limit: o.limit, types: o.types?.join(",") },
+      { query, city: o.city, latitude: o.near?.lat, longitude: o.near?.lon, limit: o.limit, types: o.types?.join(","), countrycode: o.countryCode },
       o.signal,
     );
   }
@@ -104,9 +109,17 @@ export class GeoClient {
   }
 }
 
+/** Countries that write the house number before the street. */
+const NUMBER_FIRST = new Set(["AU", "CA", "FR", "GB", "IE", "IN", "LU", "MC", "NZ", "US"]);
+
 export function formatSuggestion(s: Suggestion): { main: string; detail: string } {
   return {
-    main: s.type === "address" && s.house_number ? `${s.name} ${s.house_number}` : s.name,
+    main:
+      s.type !== "address" || !s.house_number
+        ? s.name
+        : NUMBER_FIRST.has(s.country_code ?? "")
+          ? `${s.house_number} ${s.name}`
+          : `${s.name} ${s.house_number}`,
     detail: [s.type === "poi" ? s.address : undefined, [s.postal_code, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),
   };
 }

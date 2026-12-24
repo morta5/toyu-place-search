@@ -20,6 +20,7 @@ pub struct Validierung {
     pub confidence: Option<f64>,
     /// Die Nummer ist nicht bekannt: Sie steht so wie eingegeben da, die Lage ist die der nächsten bekannten Nummer der Straße.
     pub approximate: bool,
+    pub staat: u16,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,6 +98,7 @@ fn ergebnis(
     let nummern: Vec<AdresseRef> = idx.adressen_der_strasse(s).collect();
     let mut v = Validierung {
         exists: true,
+        staat: s.staat,
         street_name: Some(s.name.clone()),
         city: Some(s.ort.clone()),
         postal_code: s.plz.clone(),

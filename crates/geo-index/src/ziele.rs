@@ -61,6 +61,7 @@ pub struct ZielRef {
     pub lat: f64,
     pub lon: f64,
     pub land: Option<Land>,
+    pub staat: u16,
     /// Größe der Kette (Anzahl Ziele gleicher Marke oder gleichen Namens in Deutschland): 0 unter 10, 1 unter 100, 2 unter 1000, 3 darüber
     pub kette: u8,
 }
@@ -205,7 +206,11 @@ pub(crate) fn schreibe_ziele(dir: &Path, ziele: &[Ziel], text: &mut Zeichenkette
             }
             Some(p) if geo_core::postleitzahl::plz_form(p).is_some() => {
                 let (o, _) = text.add(&format!("{}{p}", char::from(p.len() as u8)));
-                PLZ_TEXT | o
+                if o < PLZ_TEXT {
+                    PLZ_TEXT | o
+                } else {
+                    0
+                }
             }
             _ => 0,
         };
@@ -217,7 +222,8 @@ pub(crate) fn schreibe_ziele(dir: &Path, ziele: &[Ziel], text: &mut Zeichenkette
         } else {
             0
         };
-        let meta = z.art.code() | z.kategorie.code() << 1 | u32::from(kette) << 4 | land << 8;
+        let meta =
+            z.art.code() | z.kategorie.code() << 1 | u32::from(kette) << 4 | land << 8 | u32::from(z.staat) << 16;
         for w in [
             no,
             nl,
@@ -304,6 +310,7 @@ impl Index {
             kategorie: Kategorie::aus_code(meta >> 1 & 7),
             kette: (meta >> 4 & 3) as u8,
             land: land_aus(meta >> 8 & 0xff),
+            staat: (meta >> 16) as u16,
         }
     }
 

@@ -3,7 +3,7 @@
 
 use crate::{
     params::{Params, Ungueltig},
-    suche_json::{arten_param, autocomplete_eintrag},
+    suche_json::{arten_param, autocomplete_mit_staat},
     AppState,
 };
 use axum::{
@@ -13,6 +13,14 @@ use axum::{
 use geo_suche::{SuchAnfrage, Validierung};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
+
+/// `country_code`, wenn der Satz einem Staat zugeordnet ist.
+fn mit_land(mut antwort: Value, idx: &geo_index::Index, staat: u16) -> Value {
+    if let Some((code, _)) = idx.staat(staat).filter(|_| antwort["exists"] == true) {
+        antwort["country_code"] = code.into();
+    }
+    antwort
+}
 
 pub fn validierung_json(v: &Validierung) -> Value {
     let mut m = Map::new();
@@ -52,6 +60,7 @@ pub async fn autocomplete(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery)
     let (lat, lon) = standort(&mut p);
     let limit = p.ganzzahl("limit", 1, 100, 10);
     let arten = arten_param(&mut p, s.standard_arten);
+    let land = p.text_opt("countrycode", 2);
     p.fertig()?;
     let idx = s.index.hole();
     let funde = geo_suche::suche(
@@ -63,9 +72,12 @@ pub async fn autocomplete(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery)
             lon,
             limit: limit as usize,
             arten,
+            land,
         },
     );
-    Ok(Json(Value::Array(funde.iter().map(autocomplete_eintrag).collect())))
+    Ok(Json(Value::Array(
+        funde.iter().map(|f| autocomplete_mit_staat(f, &idx)).collect(),
+    )))
 }
 
 fn validiere(s: &AppState, q: Option<String>, sprache: bool) -> Result<Json<Value>, Ungueltig> {
@@ -81,7 +93,7 @@ fn validiere(s: &AppState, q: Option<String>, sprache: bool) -> Result<Json<Valu
     } else {
         geo_suche::validate(&idx, &strasse, &nummer, city.as_deref(), lat, lon)
     };
-    Ok(Json(validierung_json(&v)))
+    Ok(Json(mit_land(validierung_json(&v), &idx, v.staat)))
 }
 
 pub async fn validate(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Json<Value>, Ungueltig> {
@@ -100,7 +112,8 @@ pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> R
     let max = p.zahl_opt("max_distance_km", 0.01, 20.0);
     p.fertig()?;
     let idx = s.index.hole();
-    Ok(Json(validierung_json(&geo_suche::reverse(&idx, lat, lon, max))))
+    let v = geo_suche::reverse(&idx, lat, lon, max);
+    Ok(Json(mit_land(validierung_json(&v), &idx, v.staat)))
 }
 
 /// Alle Hausnummern einer Straße aus `/autocomplete` (`street_id`), natürlich sortiert. `street` (der Straßenname) schützt vor einer

@@ -22,6 +22,7 @@ and a small typed client. No runtime dependencies.
 | `label`, `placeholder` | visible texts | `Adresse`, empty |
 | `lang` | `de` or `en` (status messages) | `de` |
 | `types` | comma separated: `street,address,poi,stop` | all four |
+| `countrycode` | only results of this country (ISO 3166-1 alpha-2), e.g. `at` | all |
 | `city` | restrict to one city | none |
 | `lat`, `lon` | rank results near this point first | none |
 | `limit`, `min-chars`, `debounce` | results, minimum input, delay in ms | 10, 2, 250 |

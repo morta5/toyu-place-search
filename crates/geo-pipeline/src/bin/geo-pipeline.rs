@@ -41,6 +41,8 @@ fn einstellungen() -> Result<LaufEinstellungen> {
     };
     let osm = match (env("GEO_OSM_DATEI"), env("GEO_OSM_URL")) {
         (Some(d), _) => OsmQuelle::Datei(d.into()),
+        // "url,url=MC:Monaco": mehrere Länder in einen Index
+        (None, Some(u)) if u.contains(',') => OsmQuelle::Mehrere(auszuege(&u)),
         (None, Some(u)) => OsmQuelle::Url(u),
         // Standard: Deutschland in einer Datei; mit GEO_BAU_JE_LAND=1 je Bundesland einzeln (kleinere Speicherspitze)
         (None, None) if de && env("GEO_BAU_JE_LAND").as_deref() == Some("1") => OsmQuelle::JeLand {
@@ -111,6 +113,20 @@ fn einstellungen() -> Result<LaufEinstellungen> {
         min_frei_faktor: 2.0,
         min_frei_bytes: env("GEO_MIN_FREI_GB").map_or(Ok(0), |g| g.parse::<u64>().map(|g| g << 30))?,
     })
+}
+
+/// "a,b=CC:Name" -> Auszüge mit der Vorgabe ihres Staats.
+fn auszuege(liste: &str) -> Vec<(String, Option<(String, String)>)> {
+    liste
+        .split(',')
+        .map(|e| {
+            let (pfad, staat) = e
+                .trim()
+                .split_once('=')
+                .map_or((e.trim(), None), |(p, s)| (p, s.split_once(':')));
+            (pfad.to_string(), staat.map(|(c, n)| (c.to_string(), n.to_string())))
+        })
+        .collect()
 }
 
 fn main() -> Result<()> {
@@ -197,6 +213,15 @@ fn main() -> Result<()> {
                 bail!("keine Land-PBF in {} gefunden (<name>.osm.pbf)", a[1]);
             }
             let r = geo_bau::bauen_je_land(&eingaben, zhv_datei().as_deref(), &PathBuf::from(&a[3]), &a[4])?;
+            println!("{}", serde_json::to_string_pretty(&r)?);
+        }
+        // mehrere Auszüge in einen Index: bauen a.osm.pbf,monaco.osm.pbf=MC:Monaco <ziel> <release>
+        Some("bauen") if a.len() == 4 && a[1].contains(',') => {
+            let pbfs: Vec<_> = auszuege(&a[1])
+                .into_iter()
+                .map(|(p, s)| (PathBuf::from(p), s))
+                .collect();
+            let r = geo_bau::bauen_mehrere(&pbfs, &PathBuf::from(&a[2]), &a[3])?;
             println!("{}", serde_json::to_string_pretty(&r)?);
         }
         Some("bauen") if a.len() >= 4 => {

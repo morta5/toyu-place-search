@@ -308,6 +308,7 @@ export function createElementClass() {
                 near: Number.isNaN(lat) || Number.isNaN(lon) ? undefined : { lat, lon },
                 limit: this.number("limit", 10),
                 types: (this.getAttribute("types") ?? "street,address,poi,stop").split(","),
+                countryCode: this.getAttribute("countrycode") ?? undefined,
                 signal,
             }), (results) => {
                 // the same place may be mapped more than once
@@ -407,7 +408,7 @@ export function createElementClass() {
                 const street = formatSuggestion(this.street).detail;
                 const detail = row.kind === "number" && row.number.postal_code ? formatSuggestion({ ...this.street, ...row.number, postal_code: row.number.postal_code }).detail : street;
                 const [title, sub] = row.kind === "number"
-                    ? [`${name} ${row.number.house_number}`, detail]
+                    ? [formatSuggestion({ ...this.street, type: "address", house_number: row.number.house_number }).main, detail]
                     : [this.text.number, `${[name, street].filter(Boolean).join(", ")} · ${this.text.tapStreet}`];
                 item.append(el("span", "icon", svg(row.kind === "number" ? "location_on" : "route")), el("span", "texts", el("span", "title", title), el("span", "sub", keep(sub))));
                 return item;

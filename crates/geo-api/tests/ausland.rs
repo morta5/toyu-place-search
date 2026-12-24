@@ -212,3 +212,147 @@ async fn schrift_ohne_leerzeichen() {
         assert_eq!(p["name"], "桜通り", "{q}: {p}");
     }
 }
+
+/// Ein Index aus mehreren Auszügen: jeder Treffer trägt seinen Staat, `countrycode` schränkt ein, die Postleitzahlformen aller
+/// Länder gelten (auch die eines viel kleineren Auszugs), und Abkürzungen ("St", "ул.") finden den ausgeschriebenen Namen.
+#[tokio::test]
+async fn mehrere_laender_in_einem_index() {
+    let mut us = Welt::staat("US", "United States", 40.0, -75.0);
+    us.knoten(40.001, -74.999, &[("place", "city"), ("name", "Springfield")]);
+    us.strasse(40.0, -75.0, &[("name", "Main Street")]);
+    for i in 0..300 {
+        let n = (i + 1).to_string();
+        us.knoten(
+            40.0001,
+            -74.9995,
+            &[
+                ("addr:street", "Main Street"),
+                ("addr:housenumber", &n),
+                ("addr:postcode", "19103"),
+            ],
+        );
+    }
+    let mut ru = Welt::staat("BY", "Беларусь", 53.9, 27.5);
+    ru.knoten(53.901, 27.501, &[("place", "city"), ("name", "Минск")]);
+    ru.strasse(53.9, 27.5, &[("name", "улица Ленина")]);
+    ru.knoten(
+        53.9001,
+        27.5005,
+        &[
+            ("addr:street", "улица Ленина"),
+            ("addr:housenumber", "7"),
+            ("addr:postcode", "220030"),
+        ],
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let pbfs: Vec<_> = [&us, &ru]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let p = dir.path().join(format!("{i}.osm.pbf"));
+            std::fs::write(&p, w.b.schreibe()).unwrap();
+            (p, None)
+        })
+        .collect();
+    geo_bau::bauen_mehrere(&pbfs, &dir.path().join("index"), "test").unwrap();
+    let index = geo_index::Index::open(&dir.path().join("index")).unwrap();
+    let state = geo_api::AppState::neu(index, geo_auth::Auth::aus(), Some(dir.path().join("index")), vec![]);
+    let app = Testapp {
+        router: geo_api::app(state),
+        _dir: dir,
+    };
+
+    let p = erster(&app, "Main St 7, 19103 Springfield").await;
+    assert_eq!(
+        (p["housenumber"].as_str(), p["countrycode"].as_str()),
+        (Some("7"), Some("US")),
+        "{p}"
+    );
+    let p = erster(&app, "ул. Ленина 7, 220030 Минск").await;
+    assert_eq!(
+        (p["housenumber"].as_str(), p["countrycode"].as_str()),
+        (Some("7"), Some("BY")),
+        "{p}"
+    );
+    assert_eq!(p["country"], "Беларусь");
+
+    let frage = |q: &'static str| {
+        let app = &app;
+        async move { anfrage(app, "GET", q, None, None).await.2 }
+    };
+    let v = frage("/autocomplete?query=Main%20Street&types=street").await;
+    assert_eq!(v[0]["country_code"], "US", "{v}");
+    assert!(frage("/autocomplete?query=Main%20Street&types=street&countrycode=by")
+        .await
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let v = frage("/autocomplete?query=%D0%9B%D0%B5%D0%BD%D0%B8%D0%BD%D0%B0&countrycode=BY").await;
+    assert_eq!(v[0]["country_code"], "BY", "{v}");
+    let v = frage("/validate?street_name=Main%20Street&house_number=7&city=Springfield").await;
+    assert_eq!(v["country_code"], "US", "{v}");
+}
+
+/// Ein Auszug über mehrere Staaten (Kontinent, Planet): jeder Treffer behält seinen Staat.
+#[tokio::test]
+async fn ein_auszug_mit_zwei_staaten() {
+    let mut w = Welt::staat("AA", "Aland", 10.0, 10.0);
+    let ecken = [(-0.5, -0.5), (-0.5, 0.5), (0.5, 0.5), (0.5, -0.5)];
+    for (i, (dy, dx)) in ecken.iter().enumerate() {
+        w.b.knoten(11 + i as i64, 20.0 + dy, 20.0 + dx, &[]);
+    }
+    w.b.weg(2, &[11, 12, 13, 14, 11], &[]);
+    w.b.relation(
+        2,
+        &[(2, false)],
+        &[
+            ("boundary", "administrative"),
+            ("admin_level", "2"),
+            ("name", "Beland"),
+            ("ISO3166-1", "BB"),
+        ],
+    );
+    for (lat, lon, ort, strasse) in [(10.0, 10.0, "Adorf", "Alphaweg"), (20.0, 20.0, "Bedorf", "Betaweg")] {
+        w.knoten(lat + 0.001, lon, &[("place", "town"), ("name", ort)]);
+        w.strasse(lat, lon, &[("name", strasse)]);
+    }
+    let app = w.app();
+    for (q, code) in [("Alphaweg", "AA"), ("Betaweg", "BB")] {
+        let p = erster(&app, q).await;
+        assert_eq!(p["countrycode"], code, "{p}");
+    }
+}
+
+/// Städte findet man auch unter ihrem Namen in anderer Schrift; gemischte Namen ("中文 Português") unter jedem Teil.
+#[tokio::test]
+async fn andere_schreibweisen_von_orten_und_gemischte_strassennamen() {
+    let mut w = Welt::staat("MO", "澳門", 22.2, 113.5);
+    w.knoten(
+        22.201,
+        113.501,
+        &[
+            ("place", "city"),
+            ("name", "Скопје"),
+            ("name:en", "Skopje"),
+            ("name:de", "Skopje"),
+            ("name:fr", "Scopie"),
+        ],
+    );
+    w.strasse(
+        22.2,
+        113.5,
+        &[("name", "亞美打利庇盧大馬路 Avenida de Almeida Ribeiro")],
+    );
+    let app = w.app();
+    let p = erster(&app, "Skopje").await;
+    assert_eq!(p["name"], "Skopje", "{p}");
+    assert_eq!(erster(&app, "Скопје").await["name"], "Скопје");
+    assert_eq!(erster(&app, "Scopie").await["name"], "Scopie");
+    for q in ["Avenida de Almeida", "Av de Almeida Ribeiro", "亞美打利庇盧大馬路"] {
+        let p = erster(&app, q).await;
+        assert_eq!(p["street"], "亞美打利庇盧大馬路 Avenida de Almeida Ribeiro", "{q}: {p}");
+    }
+    let (_, _, v) = anfrage(&app, "GET", "/autocomplete?query=Sko&types=poi", None, None).await;
+    assert_eq!(v.as_array().unwrap().len(), 1, "ein Ort, eine Zeile: {v}");
+}

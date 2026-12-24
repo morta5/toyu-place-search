@@ -22,7 +22,7 @@ pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
     let limit = p.ganzzahl("limit", 1, 100, 1);
     p.fertig()?;
     let idx = s.index.hole();
-    let liste: Vec<Value> = suche_features(&idx, &text, limit as usize, None, None, geo_suche::ART_ALLE)
+    let liste: Vec<Value> = suche_features(&idx, &text, limit as usize, None, None, geo_suche::ART_ALLE, None)
         .into_iter()
         .map(|f| {
             let (lon, lat) = (f["geometry"]["coordinates"][0].as_f64().unwrap_or(0.0), f["geometry"]["coordinates"][1].as_f64().unwrap_or(0.0));

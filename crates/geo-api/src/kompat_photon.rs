@@ -67,6 +67,7 @@ pub(crate) fn suche_features(
     lat: Option<f64>,
     lon: Option<f64>,
     arten: u8,
+    land: Option<String>,
 ) -> Vec<Value> {
     let funde = geo_suche::suche(
         idx,
@@ -77,9 +78,13 @@ pub(crate) fn suche_features(
             lon,
             limit,
             arten,
+            land,
         },
     );
-    mit_staat(funde.iter().filter_map(photon_feature).collect(), &idx.meta)
+    funde
+        .iter()
+        .filter_map(|f| photon_feature(f).map(|v| mit_staat(v, idx, f.staat)))
+        .collect()
 }
 
 fn sammlung(features: Vec<Value>) -> Json<Value> {
@@ -94,6 +99,7 @@ pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
     let lon = p.zahl_opt("lon", -180.0, 180.0);
     let _sprache = p.text_opt("lang", 8); // angenommen, ignoriert: der Dienst antwortet nur deutsch
     let arten = arten_param(&mut p, geo_suche::ART_ALLE);
+    let land = p.text_opt("countrycode", 2);
     p.fertig()?;
     let idx = s.index.hole();
     let (lat, lon) = if lat.is_some() && lon.is_some() {
@@ -101,7 +107,15 @@ pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
     } else {
         (None, None)
     };
-    Ok(sammlung(suche_features(&idx, &text, limit as usize, lat, lon, arten)))
+    Ok(sammlung(suche_features(
+        &idx,
+        &text,
+        limit as usize,
+        lat,
+        lon,
+        arten,
+        land,
+    )))
 }
 
 pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Json<Value>, Ungueltig> {
@@ -111,8 +125,10 @@ pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> R
     p.fertig()?;
     let idx = s.index.hole();
     let v = geo_suche::reverse(&idx, lat, lon, None);
-    Ok(sammlung(mit_staat(
-        feature_aus_validierung(&v).into_iter().collect(),
-        &idx.meta,
-    )))
+    Ok(sammlung(
+        feature_aus_validierung(&v)
+            .into_iter()
+            .map(|f| mit_staat(f, &idx, v.staat))
+            .collect(),
+    ))
 }

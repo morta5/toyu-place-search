@@ -6,6 +6,8 @@ use geo_core::{haversine_km, normalisiere_kompakt, Kategorie, Ziel};
 /// Was aus den Tags eines Objekts für die Suche übrig bleibt.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RohPoi {
+    /// nur Ortschaften: Namen in anderen Sprachen und Schriften
+    pub aliase: Vec<String>,
     pub name: String,
     pub marke: Option<String>,
     pub kategorie: Kategorie,
@@ -192,6 +194,28 @@ fn klasse(tags: &[(&str, &str)]) -> Option<(Kategorie, String)> {
 }
 
 /// Der Ort von Interesse zu den Tags eines Knotens, Weges oder einer Relation. Ohne `name` (oder, ersatzweise, `brand`) gibt es keinen.
+/// Weitere Namen einer Ortschaft: bei Städten alle `name:<Sprache>`, sonst nur die lateinischen (`name:en`, `int_name`).
+fn ortsnamen(tags: &[(&str, &str)]) -> Vec<String> {
+    let Some(art) = tag(tags, "place").filter(|p| geo_core::ort_gewicht(p).is_some()) else {
+        return vec![];
+    };
+    let Some(name) = tag(tags, "name") else { return vec![] };
+    let stadt = matches!(art, "city" | "town");
+    let sprache = |k: &str| {
+        k.strip_prefix("name:")
+            .is_some_and(|s| (2..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase()))
+    };
+    let mut gesehen = std::collections::HashSet::from([geo_core::normalisiere(name)]);
+    let weitere = tags
+        .iter()
+        .filter(|(k, _)| matches!(*k, "name:en" | "name:latin" | "int_name") || (stadt && sprache(k)))
+        .map(|(_, v)| v.to_string());
+    weitere
+        .chain(geo_core::schrift_teile(name))
+        .filter(|a| gesehen.insert(geo_core::normalisiere(a)))
+        .collect()
+}
+
 pub fn poi_aus_tags(tags: &[(&str, &str)]) -> Option<RohPoi> {
     let (kategorie, unterart) = klasse(tags)?;
     let marke = tag(tags, "brand").map(str::to_string);
@@ -207,6 +231,7 @@ pub fn poi_aus_tags(tags: &[(&str, &str)]) -> Option<RohPoi> {
         strasse: tag(tags, "addr:street").map(str::to_string),
         nummer: tag(tags, "addr:housenumber").map(str::to_string),
         ort: tag(tags, "addr:city").map(str::to_string),
+        aliase: ortsnamen(tags),
         plz: tag(tags, "addr:postcode").map(str::to_string),
     })
 }
@@ -275,6 +300,7 @@ mod tests_entdoppeln {
             lon,
             land: None,
             stop_id: None,
+            staat: 0,
         }
     }
 

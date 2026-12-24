@@ -163,11 +163,25 @@ fn meta_neu(release: &str, quellen: &[QuellenInfo]) -> Result<Meta> {
 
 /// Staat in die Angaben des Index: `GEO_STAAT` ("AT:Österreich", für Teilauszüge ohne Staatsgrenze) vor der erkannten Grenze;
 /// Daten mit Bundesländern sind Deutschland.
-fn setze_staat(meta: &mut Meta, erkannt: Option<(String, String)>, bundeslaender: bool) {
+fn setze_staat(
+    meta: &mut Meta,
+    bestand: &mut geo_merge::Bestand,
+    erkannt: Option<(String, String)>,
+    staaten: Vec<(String, String)>,
+    bundeslaender: bool,
+) {
     let vorgabe = std::env::var("GEO_STAAT").ok().and_then(|v| {
         v.split_once(':')
             .map(|(c, n)| (c.trim().to_string(), n.trim().to_string()))
     });
+    // ein Auszug mit mehreren Staaten (Kontinent, Planet): jeder Satz behält seinen
+    if vorgabe.is_none() && erkannt.is_none() && staaten.len() > 1 {
+        meta.staaten = staaten;
+        return;
+    }
+    bestand.strassen.iter_mut().for_each(|x| x.staat = 0);
+    bestand.adressen.iter_mut().for_each(|x| x.staat = 0);
+    bestand.ziele.iter_mut().for_each(|x| x.staat = 0);
     if let Some((code, name)) = vorgabe
         .or(erkannt)
         .or_else(|| bundeslaender.then(|| ("DE".into(), "Deutschland".into())))
@@ -242,7 +256,8 @@ pub fn bauen_mit_haltestellen(
     bestand.ziele = ziele;
     ram_marke("zusammenfuehren");
     let mut meta = meta_neu(release, &quellen)?;
-    setze_staat(&mut meta, osm.staat, bestand.adressen.iter().any(|a| a.land.is_some()));
+    let de = bestand.adressen.iter().any(|a| a.land.is_some());
+    setze_staat(&mut meta, &mut bestand, osm.staat, osm.staaten, de);
     let meta = geo_index::schreibe(&bestand, ziel, meta)?;
     ram_marke("index_schreiben");
     Ok(BauErgebnis {
@@ -322,7 +337,7 @@ pub fn bauen_je_land(eingaben: &[LandEingabe], zhv: Option<&Path>, ziel: &Path, 
     }
     gesamt.ziele.extend(halte);
     let mut meta = meta_neu(release, &quellen)?;
-    setze_staat(&mut meta, None, true);
+    setze_staat(&mut meta, &mut gesamt, None, vec![], true);
     let meta = geo_index::schreibe(&gesamt, ziel, meta)?;
     ram.push(("index_schreiben".into(), spitzen_ram_mb().unwrap_or(0)));
     Ok(BauErgebnis {
@@ -334,6 +349,97 @@ pub fn bauen_je_land(eingaben: &[LandEingabe], zhv: Option<&Path>, ziel: &Path, 
         spitzen_ram_mb: spitzen_ram_mb(),
         ram_je_phase_mb: ram,
         zuordnung_je_land: zuordnung,
+        ziele: stat,
+    })
+}
+
+/// Mehrere OSM-Auszüge in einem Index: jeder wird für sich gelesen und zusammengeführt, jeder Satz merkt sich seinen Staat.
+/// Ohne Vorgabe gilt der Staat, in dem mindestens 90 % des Auszugs liegen.
+/// Die Spitze im Speicher ist die des größten Auszugs plus der angesammelte Bestand. Überlappende Auszüge ergeben Doppelte.
+pub fn bauen_mehrere(
+    auszuege: &[(PathBuf, Option<(String, String)>)],
+    ziel: &Path,
+    release: &str,
+) -> Result<BauErgebnis> {
+    let start = Instant::now();
+    let mut stat = ZielStatistik::default();
+    let mut ram: Vec<(String, u64)> = Vec::new();
+    let mut quellen = Vec::new();
+    let mut gesamt = geo_merge::Bestand {
+        strassen: vec![],
+        adressen: vec![],
+        abschnitte: vec![],
+        ziele: vec![],
+        protokoll: Default::default(),
+    };
+    let mut osm_summe = geo_osm::Zaehler::default();
+    let mut staaten: Vec<(String, String)> = Vec::new();
+    for (pbf, vorgabe) in auszuege {
+        quellen.push(pbf_info(pbf)?);
+        let mut osm = geo_osm::lese_pbf(pbf).with_context(|| format!("Auszug {}", pbf.display()))?;
+        osm_summe.addiere(&osm.zaehler);
+        // viele Auszüge haben keine vollständige Staatsgrenze oder reichen ins Nachbarland: dann gilt die Vorgabe
+        let erkannt = vorgabe.clone().or_else(|| osm.staat.clone());
+        let mut nummer = |(code, name): &(String, String)| {
+            let i = staaten.iter().position(|s| &s.0 == code).unwrap_or_else(|| {
+                staaten.push((code.clone(), name.clone()));
+                staaten.len() - 1
+            });
+            i as u16 + 1
+        };
+        // Nummern des Auszugs -> Nummern des Index; mit Vorgabe (oder einem klaren Staat) gilt dieser für alles
+        let ein_staat = erkannt.as_ref().map(&mut nummer);
+        let tabelle: Vec<u16> = osm.staaten.iter().map(&mut nummer).collect();
+        let staat = |lokal: u16| match vorgabe {
+            Some(_) => ein_staat.unwrap_or(0),
+            None => match lokal {
+                0 => ein_staat.unwrap_or(0),
+                n => tabelle[usize::from(n) - 1],
+            },
+        };
+        stat.pois_gelesen += osm.zaehler.pois_gelesen;
+        let mut ziele = geo_osm::entdoppeln(std::mem::take(&mut osm.pois));
+        stat.pois += ziele.len() as u64;
+        ziele.iter_mut().for_each(|z| z.staat = staat(z.staat));
+        gesamt.ziele.extend(ziele);
+        let teil = geo_merge::zusammenfuehren(vec![], osm.adressen, osm.segmente);
+        let versatz = gesamt.strassen.len() as u32;
+        gesamt.strassen.extend(teil.strassen.into_iter().map(|mut x| {
+            x.staat = staat(x.staat);
+            x
+        }));
+        gesamt.adressen.extend(teil.adressen.into_iter().map(|mut x| {
+            x.strasse += versatz;
+            x.staat = staat(x.staat);
+            x
+        }));
+        gesamt.abschnitte.extend(teil.abschnitte.into_iter().map(|mut x| {
+            x.strasse += versatz;
+            x
+        }));
+        gesamt.protokoll.addiere(teil.protokoll);
+        ram.push((
+            pbf.file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            spitzen_ram_mb().unwrap_or(0),
+        ));
+    }
+    let mut meta = meta_neu(release, &quellen)?;
+    if let [(code, name)] = staaten.as_slice() {
+        (meta.staat_code, meta.staat_name) = (code.clone(), name.clone());
+    }
+    meta.staaten = staaten;
+    let meta = geo_index::schreibe(&gesamt, ziel, meta)?;
+    ram.push(("index_schreiben".into(), spitzen_ram_mb().unwrap_or(0)));
+    Ok(BauErgebnis {
+        meta,
+        osm: osm_summe,
+        merge: gesamt.protokoll,
+        quellen,
+        dauer_sekunden: start.elapsed().as_secs_f64(),
+        spitzen_ram_mb: spitzen_ram_mb(),
+        ram_je_phase_mb: ram,
+        zuordnung_je_land: vec![],
         ziele: stat,
     })
 }

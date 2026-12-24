@@ -57,6 +57,7 @@ pub struct StrasseRef {
     pub land: Option<Land>,
     pub adressen_start: u32,
     pub adressen_anzahl: u32,
+    pub staat: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -69,6 +70,7 @@ pub struct AdresseRef {
     pub lon: f64,
     pub herkunft: Herkunft,
     pub land: Option<Land>,
+    pub staat: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -169,6 +171,18 @@ impl Index {
         std::str::from_utf8(&self.strings[off as usize..(off + len) as usize]).unwrap_or("")
     }
 
+    /// ISO-Kennung und Name des Staats eines Satzes; `None`, wenn der Bestand keinen kennt.
+    pub fn staat(&self, nummer: u16) -> Option<(&str, &str)> {
+        match nummer {
+            0 => Some((self.meta.staat_code.as_str(), self.meta.staat_name.as_str())).filter(|s| !s.0.is_empty()),
+            n => self
+                .meta
+                .staaten
+                .get(usize::from(n) - 1)
+                .map(|s| (s.0.as_str(), s.1.as_str())),
+        }
+    }
+
     pub fn strasse(&self, id: u32) -> StrasseRef {
         let b = &self.strassen[id as usize * STRASSE_B..(id as usize + 1) * STRASSE_B];
         let f = |i: usize| u32_at(b, i * 4);
@@ -181,7 +195,8 @@ impl Index {
             lon: f64::from(i32_at(b, 28)) / 1e7,
             adressen_start: f(8),
             adressen_anzahl: f(9),
-            land: land_aus(f(10)),
+            land: land_aus(f(10) & 0xff),
+            staat: (f(10) >> 8) as u16,
         }
     }
 
@@ -196,7 +211,8 @@ impl Index {
             lat: f64::from(i32_at(b, 16)) / 1e7,
             lon: f64::from(i32_at(b, 20)) / 1e7,
             herkunft: Herkunft((f(6) & 0xff) as u8),
-            land: land_aus(f(6) >> 8),
+            land: land_aus(f(6) >> 8 & 0xff),
+            staat: (f(6) >> 16) as u16,
         }
     }
 

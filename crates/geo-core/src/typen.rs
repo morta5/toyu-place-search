@@ -53,6 +53,8 @@ pub struct Kandidat {
     pub ort: Option<Arc<str>>,
     pub gemeinde_schluessel: Option<String>,
     pub land: Option<Land>,
+    /// Nummer in der Staatenliste des Auszugs (ab 1); 0 = unbekannt
+    pub staat: u16,
     pub lat: f64,
     pub lon: f64,
     /// amtliche Qualitätsstufe (`A`...), falls vorhanden

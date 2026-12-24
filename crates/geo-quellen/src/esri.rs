@@ -137,6 +137,7 @@ pub fn kandidat_aus_feature(dienst: &Dienst, f: &Value) -> Option<Kandidat> {
         ort: ort.map(Into::into),
         gemeinde_schluessel: feld(a, &["gmdschl", "gmd_s"]),
         land: Some(dienst.land),
+        staat: 0,
         lat,
         lon,
         qualitaet,

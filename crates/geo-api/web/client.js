@@ -13,7 +13,7 @@ export class GeoClient {
         this.options = options;
     }
     autocomplete(query, o = {}) {
-        return this.get("/autocomplete", { query, city: o.city, latitude: o.near?.lat, longitude: o.near?.lon, limit: o.limit, types: o.types?.join(",") }, o.signal);
+        return this.get("/autocomplete", { query, city: o.city, latitude: o.near?.lat, longitude: o.near?.lon, limit: o.limit, types: o.types?.join(","), countrycode: o.countryCode }, o.signal);
     }
     validate(a, signal) {
         return this.get("/validate", { street_name: a.street, house_number: a.houseNumber, city: a.city }, signal);
@@ -37,9 +37,15 @@ export class GeoClient {
         return (await response.json());
     }
 }
+/** Countries that write the house number before the street. */
+const NUMBER_FIRST = new Set(["AU", "CA", "FR", "GB", "IE", "IN", "LU", "MC", "NZ", "US"]);
 export function formatSuggestion(s) {
     return {
-        main: s.type === "address" && s.house_number ? `${s.name} ${s.house_number}` : s.name,
+        main: s.type !== "address" || !s.house_number
+            ? s.name
+            : NUMBER_FIRST.has(s.country_code ?? "")
+                ? `${s.house_number} ${s.name}`
+                : `${s.name} ${s.house_number}`,
         detail: [s.type === "poi" ? s.address : undefined, [s.postal_code, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", "),
     };
 }

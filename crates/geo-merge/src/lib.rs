@@ -35,6 +35,8 @@ pub struct Strasse {
     pub lat: f64,
     pub lon: f64,
     pub land: Option<Land>,
+    /// Nummer in `Meta::staaten` (ab 1); 0 = der eine Staat des Bestands
+    pub staat: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +48,7 @@ pub struct Adresse {
     pub lon: f64,
     pub herkunft: Herkunft,
     pub land: Option<Land>,
+    pub staat: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +144,7 @@ struct Roh {
     lon_sum: f64,
     n: u32,
     land: Option<Land>,
+    staat: u16,
 }
 
 impl Roh {
@@ -155,6 +159,7 @@ impl Roh {
             lon_sum: 0.0,
             n: 0,
             land: None,
+            staat: 0,
         }
     }
 
@@ -172,7 +177,10 @@ impl Roh {
         }
     }
 
-    fn punkt(&mut self, lat: f64, lon: f64, plz: Option<&str>, land: Option<Land>) {
+    fn punkt(&mut self, lat: f64, lon: f64, plz: Option<&str>, land: Option<Land>, staat: u16) {
+        if self.staat == 0 {
+            self.staat = staat;
+        }
         self.lat_sum += lat;
         self.lon_sum += lon;
         self.n += 1;
@@ -197,6 +205,7 @@ struct Verschmolzen {
     lon: f64,
     herkunft: u8,
     land: Option<Land>,
+    staat: u16,
 }
 
 pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec<Segment>) -> Bestand {
@@ -278,12 +287,14 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
             lon: a.lon,
             herkunft: Herkunft::AMTLICH,
             land: a.land,
+            staat: a.staat,
         };
         if let Some(i) = treffer {
             osm_vergeben[i] = true;
             let o = &osm[i];
             v.herkunft |= Herkunft::OSM;
             v.land = v.land.or(o.land);
+            v.staat = o.staat;
             let d = abstand_m(a, o);
             let plz_verschieden = matches!((&a.plz, &o.plz), (Some(x), Some(y)) if x != y);
             if v.plz.is_none() {
@@ -324,6 +335,7 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
             lon: o.lon,
             herkunft: Herkunft::OSM,
             land: o.land,
+            staat: o.staat,
         });
     }
     konflikte.sort_by(|a, b| b.abstand_m.total_cmp(&a.abstand_m));
@@ -380,7 +392,7 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
             v.lon,
         );
         r.namen(&v.strasse, v.amtlich);
-        r.punkt(v.lat, v.lon, v.plz.as_deref(), v.land);
+        r.punkt(v.lat, v.lon, v.plz.as_deref(), v.land, v.staat);
     }
     for s in &segmente {
         let Some(ort) = s.ort.as_deref() else {
@@ -403,7 +415,7 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
                 r.aliase.push(a.clone());
             }
         }
-        r.punkt(m.0, m.1, s.plz.as_deref(), s.land);
+        r.punkt(m.0, m.1, s.plz.as_deref(), s.land, s.staat);
     }
     let mut schluessel: Vec<StrassenSchluessel> = roh.keys().cloned().collect();
     schluessel.sort();
@@ -431,6 +443,7 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
                 lat,
                 lon,
                 land: r.land,
+                staat: r.staat,
             });
         }
     }
@@ -467,6 +480,7 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
             lon: v.lon,
             herkunft,
             land: v.land,
+            staat: v.staat,
         });
     }
     adressen.sort_by(|a, b| {

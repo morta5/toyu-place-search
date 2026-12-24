@@ -32,6 +32,9 @@ pub enum OsmQuelle {
         basis: String,
         laender: Vec<geo_core::Land>,
     },
+    /// Mehrere Auszüge (beliebige Länder) in einen Index, je mit Staat als Vorgabe (ISO-Kennung, Name) oder ohne. Ohne amtliche
+    /// Quellen und Haltestellenverzeichnis (beide gibt es nur für Deutschland).
+    Mehrere(Vec<(String, Option<(String, String)>)>),
 }
 
 /// Quelle der Haltestellen (zHV der DELFI, `<JJJJMMTT>_zHV_gesamt.zip`).
@@ -311,6 +314,16 @@ impl Lauf<'_> {
                 }
                 Ok(dir)
             }
+            OsmQuelle::Mehrere(auszuege) => {
+                let dir = self.staging.join("osm-mehrere");
+                fs::create_dir_all(&dir)?;
+                for (i, (url, _)) in auszuege.iter().enumerate() {
+                    let md5 = holen::hole_md5(url);
+                    holen::lade(url, &dir.join(format!("{i}.osm.pbf")), md5.as_deref())
+                        .with_context(|| format!("Auszug {url}"))?;
+                }
+                Ok(dir)
+            }
         }
     }
 }
@@ -461,6 +474,14 @@ pub fn lauf(cfg: &LaufEinstellungen, alarm: &Alarm) -> LaufProtokoll {
                     })
                     .collect();
                 geo_bau::bauen_je_land(&eingaben, zhv.as_deref(), &index_dir, &l.id)
+            }
+            OsmQuelle::Mehrere(auszuege) => {
+                let eingaben: Vec<_> = auszuege
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, staat))| (pbf.join(format!("{i}.osm.pbf")), staat.clone()))
+                    .collect();
+                geo_bau::bauen_mehrere(&eingaben, &index_dir, &l.id)
             }
             _ => geo_bau::bauen_mit_haltestellen(&pbf, &csvs, zhv.as_deref(), &index_dir, &l.id),
         })?;

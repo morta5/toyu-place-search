@@ -33,6 +33,9 @@ pub struct Meta {
     pub staat_code: String,
     #[serde(default)]
     pub staat_name: String,
+    /// Staaten eines Bestands aus mehreren Auszügen (ISO-Kennung, Name); die Sätze verweisen mit ihrer Nummer ab 1 darauf
+    #[serde(default)]
+    pub staaten: Vec<(String, String)>,
     /// Formen der Postleitzahlen im Bestand (`geo_core::postleitzahl`)
     #[serde(default)]
     pub plz_formen: Vec<String>,
@@ -103,6 +106,7 @@ fn schreibe_gitter(dir: &Path, name: &str, mut eintraege: Vec<(u64, u32)>) -> Re
 /// Schreibt den Index nach `dir` (muss existieren). Der Aufrufer baut in ein Staging-Verzeichnis und benennt um.
 pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
     fs::create_dir_all(dir)?;
+    anyhow::ensure!(meta.staaten.len() < 0xffff, "zu viele Staaten");
     let mut text = Zeichenkette { daten: Vec::new() };
     let mut st = Vec::with_capacity(bestand.strassen.len() * crate::STRASSE_B);
     let mut ad = Vec::with_capacity(bestand.adressen.len() * crate::ADRESSE_B);
@@ -129,7 +133,13 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
         u32s(&mut ad, &[ho, hl, po, pl]);
         i32s(&mut ad, lat);
         i32s(&mut ad, lon);
-        u32s(&mut ad, &[u32::from(a.herkunft.0) | land << 8, a.strasse]);
+        u32s(
+            &mut ad,
+            &[
+                u32::from(a.herkunft.0) | land << 8 | u32::from(a.staat) << 16,
+                a.strasse,
+            ],
+        );
         let (la, lo) = zelle(lat, lon);
         adr_gitter.push((zellschluessel(la, lo), i as u32));
         *je_land
@@ -152,7 +162,10 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
         u32s(&mut st, &[no, nl, oo, ol, po, pl]);
         i32s(&mut st, e7(s.lat));
         i32s(&mut st, e7(s.lon));
-        u32s(&mut st, &[start[i], start[i + 1] - start[i], land]);
+        u32s(
+            &mut st,
+            &[start[i], start[i + 1] - start[i], land | u32::from(s.staat) << 8],
+        );
         for n in std::iter::once(&s.name).chain(s.aliase.iter()) {
             let kompakt = normalisiere_strasse(n).replace(' ', "");
             namen.entry(kompakt.clone()).or_default().push(id);
@@ -215,6 +228,11 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
         n_punkte += a.punkte.len() as u32;
     }
 
+    // Verweise haben 32 Bit: darüber hinaus wäre der Index still kaputt
+    anyhow::ensure!(
+        u32::try_from(text.daten.len()).is_ok(),
+        "Zeichenketten über 4 GiB: Bestand in mehrere Indizes teilen"
+    );
     schreibe_datei(dir, "strings.bin", &text.daten)?;
     schreibe_datei(dir, "strassen.tab", &st)?;
     schreibe_datei(dir, "adressen.tab", &ad)?;
@@ -232,8 +250,22 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
     orte_fst.finish()?;
 
     meta.format = FORMAT;
-    meta.plz_formen =
-        geo_core::postleitzahl::PlzFormen::aus_daten(bestand.adressen.iter().filter_map(|a| a.plz.as_deref()));
+    // je Staat ermittelt: die Form eines kleinen Landes ginge sonst neben den großen unter (Schwelle 1 %)
+    let mut formen = std::collections::BTreeSet::new();
+    for staat in bestand
+        .adressen
+        .iter()
+        .map(|a| a.staat)
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let plz = bestand
+            .adressen
+            .iter()
+            .filter(|a| a.staat == staat)
+            .filter_map(|a| a.plz.as_deref());
+        formen.extend(geo_core::postleitzahl::PlzFormen::aus_daten(plz));
+    }
+    meta.plz_formen = formen.into_iter().collect();
     meta.strassen = bestand.strassen.len() as u64;
     meta.adressen = bestand.adressen.len() as u64;
     meta.abschnitte = bestand.abschnitte.len() as u64;

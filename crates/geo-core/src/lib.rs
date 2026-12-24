@@ -13,6 +13,9 @@ pub mod ziel;
 pub use geo::{haversine_km, in_deutschland, punkt_zu_strecke_km};
 pub use hausnummer::{finde_naechste_hausnummer, hausnummer_zahl, normalisiere_hausnummer};
 pub use land::Land;
-pub use text::{aehnlichkeit, editierabstand, normalisiere, normalisiere_kompakt, normalisiere_strasse, stamm};
+pub use text::{
+    aehnlichkeit, ausgeschrieben, editierabstand, normalisiere, normalisiere_kompakt, normalisiere_strasse,
+    schrift_teile, stamm,
+};
 pub use typen::{Einbahn, Herkunft, Kandidat, Pool, Quelle};
 pub use ziel::{art_begriffe, art_woerter, ist_hauptstation, ort_gewicht, such_woerter, Kategorie, Ziel, ZielArt};

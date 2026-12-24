@@ -105,6 +105,7 @@ pub struct Ziel {
     pub lat: f64,
     pub lon: f64,
     pub land: Option<Land>,
+    pub staat: u16,
     /// nur Haltestellen: DHID aus der zHV
     pub stop_id: Option<String>,
 }

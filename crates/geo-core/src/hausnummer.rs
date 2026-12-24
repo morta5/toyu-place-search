@@ -45,7 +45,7 @@ pub fn finde_naechste_hausnummer<'a, S: AsRef<str>>(ziel: &str, verfuegbar: &'a 
         // die andere Straßenseite erst, wenn es auf dieser keine Nummer gibt
         let rang = (abstand % 2, abstand);
         // gleiche Zahl (Abstand 0) gewinnt; bei Gleichstand die erste in der Liste
-        if beste.map_or(true, |(a, _)| rang < a) {
+        if beste.is_none_or(|(a, _)| rang < a) {
             beste = Some((rang, h.as_ref()));
         }
     }

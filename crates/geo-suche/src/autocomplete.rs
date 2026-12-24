@@ -7,6 +7,8 @@ use std::collections::HashMap;
 pub struct AutoAnfrage {
     pub query: String,
     pub city: Option<String>,
+    /// ISO-Kennung: nur Straßen dieses Staats
+    pub land: Option<String>,
     /// PLZ als Filter (nur wenn Ort- und PLZ-Filter greifen; sonst entfällt er wie der Ort)
     pub plz: Option<String>,
     pub lat: Option<f64>,
@@ -87,6 +89,12 @@ fn suche(idx: &Index, a: &AutoAnfrage, stadt_trennen: bool, filtern: bool) -> Ve
                 continue;
             }
             if plz.is_some_and(|p| s.plz.as_deref() != Some(p)) {
+                continue;
+            }
+            if a.land
+                .as_deref()
+                .is_some_and(|l| !idx.staat(s.staat).is_some_and(|x| x.0.eq_ignore_ascii_case(l)))
+            {
                 continue;
             }
             let p = f(&s);

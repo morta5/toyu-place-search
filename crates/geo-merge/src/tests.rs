@@ -11,6 +11,7 @@ fn k(q: Quelle, s: &str, n: &str, ort: &str, plz: Option<&str>, lat: f64, lon: f
         ort: Some(ort.into()),
         gemeinde_schluessel: None,
         land: Some(Land::SH),
+        staat: 0,
         lat,
         lon,
         qualitaet: Some('A'),
@@ -194,6 +195,7 @@ fn strasse_nur_im_segment_hat_keine_adressen_aber_mitte() {
         ort: Some("Kiel".into()),
         plz: Some("24103".into()),
         land: Some(Land::SH),
+        staat: 0,
         aliase: vec![],
     };
     let ohne_ort = Segment {

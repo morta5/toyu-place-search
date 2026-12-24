@@ -22,6 +22,8 @@ pub struct Segment {
     pub ort: Option<String>,
     pub plz: Option<String>,
     pub land: Option<Land>,
+    /// Nummer in `OsmDaten::staaten` (ab 1); 0 = außerhalb jeder Staatsgrenze des Auszugs
+    pub staat: u16,
     /// weitere Schreibweisen (`name:en`, `name:latin`, `int_name`): Suche in lateinischer Schrift in anderen Ländern
     pub aliase: Vec<String>,
 }
@@ -66,6 +68,8 @@ pub struct Ergebnis {
     pub zaehler: Zaehler,
     /// Staat des Auszugs (ISO 3166-1, Name), wenn mindestens 90 % der Objekte darin liegen
     pub staat: Option<(String, String)>,
+    /// alle Staaten, in denen Sätze liegen (ISO-Kennung, Name)
+    pub staaten: Vec<(String, String)>,
 }
 
 /// Ortschaft als Knoten: Ersatz für die Gemeindegrenze, wo es keine gibt. (Lage, Name, Reichweite in km)
@@ -436,11 +440,13 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
                     .iter()
                     .filter_map(|k| tag(&tags, k))
                     .filter(|a| *a != name)
-                    .map(Into::into)
+                    .map(String::from)
+                    .chain(geo_core::schrift_teile(name))
                     .collect(),
                 ort: None,
                 plz: None,
                 land: None,
+                staat: 0,
             });
         }
     })?;
@@ -487,7 +493,8 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
 
     // Ort: Gemeinde (8), Ebene 7, Kreis/Stadtgemeinde (6), bei Stadtstaaten das Land (4) (Reihenfolge der Altlösung 8 > 6 > 4);
     // sonst die nächste Ortschaft und außerhalb Deutschlands zuletzt Landesteil oder Staat (Stadtstaaten wie Monaco)
-    let ort_plz_land = |lat: f64, lon: f64| {
+    let mut staaten_liste: Vec<(String, String)> = Vec::new();
+    let mut ort_plz_land = |lat: f64, lon: f64| {
         let flaeche = |art| index.finde(art, lat, lon).map(|f| f.name.clone());
         let staat = flaeche(FlaechenArt::Staat);
         let staat = staat.as_deref().and_then(|s| s.split_once('|'));
@@ -504,7 +511,14 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
             .or_else(|| ortsgitter.naechster(lat, lon))
             .or_else(|| landesteil.clone().filter(|_| land.is_none()))
             .or_else(|| staat.filter(|s| s.0 != "DE").map(|s| s.1.to_string()));
-        (ort, flaeche(FlaechenArt::Plz), land)
+        let nummer = staat.map_or(0, |(code, name)| {
+            let i = staaten_liste.iter().position(|s| s.0 == code).unwrap_or_else(|| {
+                staaten_liste.push((code.into(), name.into()));
+                staaten_liste.len() - 1
+            });
+            i as u16 + 1
+        });
+        (ort, flaeche(FlaechenArt::Plz), land, nummer)
     };
 
     // Staat des Auszugs: in dem mindestens 90 % der Straßen und Adressen liegen; Bundesländer heißen immer Deutschland
@@ -528,7 +542,7 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
 
     for s in &mut segmente {
         let m = s.punkte[s.punkte.len() / 2];
-        (s.ort, s.plz, s.land) = ort_plz_land(m.0, m.1);
+        (s.ort, s.plz, s.land, s.staat) = ort_plz_land(m.0, m.1);
     }
     z.segmente = segmente.len() as u64;
 
@@ -536,8 +550,10 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
     let mut pool = Pool::default();
     z.pois_gelesen = roh_pois.len() as u64;
     let mut pois: Vec<Ziel> = Vec::with_capacity(roh_pois.len());
+    // andere Namen der Ortschaften als eigene Sätze hinter den ursprünglichen (bei Gleichstand gewinnt `name`)
+    let mut schreibweisen: Vec<Ziel> = Vec::new();
     for r in roh_pois {
-        let (ort, plz, land) = ort_plz_land(r.lat, r.lon);
+        let (ort, plz, land, staat_nr) = ort_plz_land(r.lat, r.lon);
         let p = r.poi;
         let adresse = match (p.strasse, p.nummer) {
             (Some(s), Some(n)) => Some(format!("{s} {n}")),
@@ -557,12 +573,19 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
             lon: r.lon,
             land,
             stop_id: None,
+            staat: staat_nr,
         });
+        for name in p.aliase {
+            let mut z = pois[pois.len() - 1].clone();
+            z.name = name;
+            schreibweisen.push(z);
+        }
     }
+    pois.append(&mut schreibweisen);
     let mut adressen = Vec::with_capacity(roh.len());
     for a in roh {
         z.adressen_gelesen += 1;
-        let (ort, plz, land) = ort_plz_land(a.lat, a.lon);
+        let (ort, plz, land, staat_nr) = ort_plz_land(a.lat, a.lon);
         let Some(ort) = a.ort.or(ort) else {
             z.adressen_ohne_ort += 1;
             continue;
@@ -577,6 +600,7 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
             ort: Some(pool.kuerze(&ort)),
             gemeinde_schluessel: None,
             land,
+            staat: staat_nr,
             lat: a.lat,
             lon: a.lon,
             qualitaet: None,
@@ -588,6 +612,7 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
         pois,
         zaehler: z,
         staat,
+        staaten: staaten_liste,
     })
 }
 

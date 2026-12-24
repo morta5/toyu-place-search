@@ -79,6 +79,77 @@ pub fn normalisiere_strasse(s: &str) -> String {
     n
 }
 
+/// Gängige Abkürzungen von Straßenarten außerhalb des Deutschen. Sie gelten nur als zweiter Versuch ("St" heißt auch "Sankt").
+const ABKUERZUNGEN: [(&str, &str); 16] = [
+    ("st", "street"),
+    ("rd", "road"),
+    ("ave", "avenue"),
+    ("av", "avenue"),
+    ("blvd", "boulevard"),
+    ("bd", "boulevard"),
+    ("dr", "drive"),
+    ("ln", "lane"),
+    ("ct", "court"),
+    ("avda", "avenida"),
+    ("ул", "улица"),
+    ("пр", "проспект"),
+    ("пер", "переулок"),
+    ("бул", "булевар"),
+    // zweite Lesart derselben Kürzel
+    ("av", "avenida"),
+    ("st", "saint"),
+];
+
+/// Lesarten der Eingabe mit ausgeschriebenen Straßenarten; leer, wenn keine Abkürzung darin steht.
+pub fn ausgeschrieben(s: &str) -> Vec<String> {
+    let lesart = |letzte: bool| {
+        let mut ersetzt = false;
+        let woerter: Vec<&str> = s
+            .split_whitespace()
+            .map(|w| {
+                let kurz = w.trim_end_matches('.').to_lowercase();
+                let mut passend = ABKUERZUNGEN.iter().filter(|a| a.0 == kurz);
+                let treffer = if letzte { passend.next_back() } else { passend.next() };
+                match treffer {
+                    Some(a) => {
+                        ersetzt = true;
+                        a.1
+                    }
+                    None => w,
+                }
+            })
+            .collect();
+        ersetzt.then(|| woerter.join(" "))
+    };
+    let mut aus: Vec<String> = [lesart(false), lesart(true)].into_iter().flatten().collect();
+    aus.dedup();
+    aus
+}
+
+/// Namen aus zwei Schriften ("中文 Português", "شارع - Avenue") in ihre Teile; leer, wenn alles in einer Schrift steht.
+pub fn schrift_teile(name: &str) -> Vec<String> {
+    let lateinisch = |w: &str| w.chars().find(|c| c.is_alphabetic()).map(|c| (c as u32) < 0x250);
+    let woerter: Vec<&str> = name
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c| matches!(c, '(' | ')' | '/' | '-' | ',' | ';')))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let teil = |l: bool| {
+        woerter
+            .iter()
+            .filter(|w| lateinisch(w) == Some(l))
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (a, b) = (teil(true), teil(false));
+    // ein einzelner Buchstabe ("Straße B", "A 7 路") ist kein eigener Name
+    if a.chars().count() < 3 || b.chars().count() < 2 {
+        return vec![];
+    }
+    vec![b, a]
+}
+
 const STRASSEN_ENDUNGEN: [&str; 12] = [
     "strasse", "weg", "allee", "platz", "ring", "damm", "gasse", "pfad", "ufer", "chaussee", "steig", "stieg",
 ];

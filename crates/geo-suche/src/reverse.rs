@@ -41,6 +41,7 @@ pub fn reverse(idx: &Index, lat: f64, lon: f64, max_km: Option<f64>) -> Validier
             match_type: Some("reverse_address"),
             confidence: None,
             approximate: false,
+            staat: s.staat,
         };
     }
 

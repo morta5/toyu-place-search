@@ -30,6 +30,8 @@ pub struct SuchAnfrage {
     pub limit: usize,
     /// Welche Arten gesucht werden (Bits `ART_*`); 0 = alle
     pub arten: u8,
+    /// ISO-Kennung: nur Treffer dieses Staats
+    pub land: Option<String>,
 }
 
 pub const ART_ADRESSE: u8 = 1;
@@ -53,6 +55,8 @@ pub struct Fund {
     /// Rang für die Sortierung (siehe Kopf der Datei)
     pub rang: f64,
     pub abstand_km: Option<f64>,
+    /// Staat des Treffers (`Index::staat`)
+    pub staat: u16,
 }
 
 fn art_ordnung(g: &Gegenstand) -> u8 {
@@ -101,7 +105,12 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     };
     if let Some(hn) = anschrift.hausnummer.as_ref().filter(|_| arten & ART_ADRESSE != 0) {
         let v = validate(idx, &anschrift.strasse, hn, stadt.as_deref(), a.lat, a.lon);
-        if v.exists && v.latitude.is_some() && v.house_number.as_deref() != Some("0") {
+        let im_staat = |n: u16| {
+            a.land
+                .as_deref()
+                .map_or(true, |l| idx.staat(n).is_some_and(|x| x.0.eq_ignore_ascii_case(l)))
+        };
+        if im_staat(v.staat) && v.exists && v.latitude.is_some() && v.house_number.as_deref() != Some("0") {
             let score = v.confidence.unwrap_or(1.0).clamp(0.0, 1.0);
             let abstand = v.distance_km.filter(|_| lage.is_some());
             funde.push(Fund {
@@ -109,6 +118,7 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
                 rang: if v.approximate { score / 0.9 } else { score } * GEWICHT_ADRESSE,
                 score,
                 abstand_km: abstand,
+                staat: v.staat,
                 gegenstand: Gegenstand::Adresse(v),
             });
         }
@@ -119,8 +129,9 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
         autocomplete(
             idx,
             &AutoAnfrage {
-                query: strassentext,
+                query: strassentext.clone(),
                 city: stadt.clone(),
+                land: a.land.clone(),
                 plz: anschrift.plz.clone(),
                 lat: a.lat,
                 lon: a.lon,
@@ -130,19 +141,37 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     } else {
         vec![]
     };
-    for t in strassen {
+    let mut strassen = strassen;
+    if arten & ART_STRASSE != 0 && strassen.iter().all(|t| t.score < 0.99) {
+        for lang in geo_core::ausgeschrieben(&strassentext) {
+            let mehr = suche(
+                idx,
+                &SuchAnfrage {
+                    query: a.query.replacen(&strassentext, &lang, 1),
+                    ..a.clone()
+                },
+            );
+            if mehr.first().is_some_and(|f| f.score >= 0.85) {
+                return mehr;
+            }
+        }
+    }
+    for t in strassen.drain(..) {
         let abstand = lage.map(|(la, lo)| abstand_zu(&t.strasse, la, lo));
         funde.push(Fund {
             rang: t.score * GEWICHT_STRASSE * naehe(abstand),
             score: t.score,
             abstand_km: abstand,
+            staat: t.strasse.staat,
             gegenstand: Gegenstand::Strasse(t),
         });
     }
 
     // Orte von Interesse und Haltestellen
     let ziele = if arten & (ART_HALT | ART_POI) != 0 {
-        suche_ziele(idx, &a.query, lage, a.city.as_deref(), limit)
+        // beim Staatsfilter mehr holen, als gebraucht wird: gefiltert wird danach
+        let mehr = if a.land.is_some() { limit * 20 } else { limit };
+        suche_ziele(idx, &a.query, lage, a.city.as_deref(), mehr)
     } else {
         vec![]
     };
@@ -155,6 +184,11 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     for t in ziele
         .into_iter()
         .filter(|t| !strasse_genannt || t.score >= 0.75)
+        .filter(|t| {
+            a.land.as_deref().map_or(true, |l| {
+                idx.staat(t.ziel.staat).is_some_and(|x| x.0.eq_ignore_ascii_case(l))
+            })
+        })
         .filter(|t| match t.ziel.art {
             ZielArt::Halt => arten & ART_HALT != 0,
             ZielArt::Poi => arten & ART_POI != 0,
@@ -164,6 +198,7 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
             rang: t.rang,
             score: t.score,
             abstand_km: t.abstand_km,
+            staat: t.ziel.staat,
             gegenstand: Gegenstand::Ziel(t.ziel),
         });
     }
