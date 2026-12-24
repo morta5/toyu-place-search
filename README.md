@@ -9,6 +9,17 @@ address lists of the federal states and the national list of public transport st
 
 Try it: <https://geo-search.toyumobility.de> · Deutsch: [README.de.md](README.de.md)
 
+## Fair use of our server
+
+You may use `geo-search.toyumobility.de` for address search, free of charge and without a key, if all of this applies:
+
+* You have only a few users.
+* No scraping and no bulk queries (for example geocoding a whole address list).
+* Requests come directly from your users' browsers or apps, not through your own server or a proxy.
+
+The limit is 1200 requests per minute per IP address. We give no availability guarantee, and we may limit or block access at any
+time. For anything else, run your own server with the image below.
+
 ## Quick start: all of Germany
 
 You need [Docker](https://docs.docker.com/get-docker/), **8 GB of free memory** and **30 GB of free disk space**.

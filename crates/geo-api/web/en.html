@@ -88,6 +88,16 @@
   <p>Read requests need no key and are rate limited per internet address.</p>
   <ul class="beispiele"><li><span><code>/autocomplete?query=Holstenstr&amp;city=Kiel</code></span><a href="/autocomplete?query=Holstenstr&amp;city=Kiel">open</a></li><li><span><code>/validate?street_name=Holstenstraße&amp;house_number=1&amp;city=Kiel</code></span><a href="/validate?street_name=Holstenstra%C3%9Fe&amp;house_number=1&amp;city=Kiel">open</a></li><li><span><code>/reverse?lat=54.3233&amp;lon=10.1228</code></span><a href="/reverse?lat=54.3233&amp;lon=10.1228">open</a></li><li><span><code>/photon/api?q=Kiel Hbf</code> (like Photon)</span><a href="/photon/api?q=Kiel%20Hbf">open</a></li><li><span><code>/nominatim/search?q=Holstenstraße 1, Kiel</code> (like Nominatim)</span><a href="/nominatim/search?q=Holstenstra%C3%9Fe%201%2C%20Kiel">open</a></li></ul>
 </section>
+<section id="fair-use">
+  <h2>Fair use</h2>
+  <p>You may use our server <code>geo-search.toyumobility.de</code> for address search, free of charge and without a key, if all of this applies:</p>
+  <ul>
+    <li>You have only a few users.</li>
+    <li>No scraping and no bulk queries.</li>
+    <li>Requests come directly from your users' browsers or apps, not through your own server or a proxy.</li>
+  </ul>
+  <p>The limit is 1200 requests per minute per IP address. We give no availability guarantee, and we may limit or block access at any time. For anything else, please <a href="https://github.com/morta5/toyu-place-search">run your own server with our image</a>.</p>
+</section>
 <section>
   <h2>Privacy</h2>
   <p>The search does not store your queries. The front server logs each request with its time, path and your IP address; search terms and coordinates are not logged. To prevent abuse, requests per internet address are limited in memory. The page sets no cookies and loads nothing from third parties unless you load the map. To list nearby results first, our own server estimates your place roughly from your internet address; if you allow it, the page uses your device location instead. The position is rounded to about 1 km, not stored and not logged. You can switch this off; only your browser remembers that choice.</p>

@@ -9,6 +9,17 @@ amtlichen Adresslisten der Bundesländer und dem bundesweiten Haltestellenverzei
 
 Ausprobieren: <https://geo-search.toyumobility.de> · English: [README.md](README.md)
 
+## Fair Use unseres Servers
+
+Sie dürfen `geo-search.toyumobility.de` kostenlos und ohne Schlüssel für die Adresssuche nutzen, wenn alles davon zutrifft:
+
+* Sie haben nur wenige Nutzer.
+* Kein Scraping und keine Massenabfragen (zum Beispiel eine ganze Adressliste geokodieren).
+* Die Anfragen kommen direkt aus dem Browser oder der App Ihrer Nutzer, nicht über Ihren Server oder einen Proxy.
+
+Die Grenze liegt bei 1200 Anfragen pro Minute je IP-Adresse. Wir sagen keine Verfügbarkeit zu und können den Zugriff jederzeit
+begrenzen oder sperren. Für alles andere betreiben Sie bitte einen eigenen Server mit dem Image unten.
+
 ## Schnellstart: ganz Deutschland
 
 Sie brauchen [Docker](https://docs.docker.com/get-docker/), **8 GB freien Arbeitsspeicher** und **30 GB freien
