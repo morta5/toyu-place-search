@@ -22,7 +22,7 @@ docker run -d --name place-search --restart unless-stopped \
 That is all. No settings are needed. The service now:
 
 1. downloads the data for Germany (addresses, stops and places),
-2. builds its search index – **this first run takes about an hour (downloading, plus about 35 minutes of building on a 12-core PC)** and nothing answers until it is finished,
+2. builds its search index – **this first run takes two to three hours (measured: 2 hours 45 minutes on a 12-core PC, most of it spent downloading the official addresses; building itself took 38 minutes)** and nothing answers until it is finished,
 3. starts answering on port 8001,
 4. downloads fresh data and rebuilds once a day. While it rebuilds, the old data keeps working. If a download or a build
    fails, the old data stays and it tries again later.

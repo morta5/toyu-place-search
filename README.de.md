@@ -23,7 +23,7 @@ docker run -d --name place-search --restart unless-stopped \
 Mehr ist nicht nötig, es braucht keine Einstellungen. Der Dienst
 
 1. lädt die Daten für Deutschland (Adressen, Haltestellen und Orte),
-2. baut daraus den Suchindex – **dieser erste Lauf dauert etwa eine Stunde (Herunterladen und rund 35 Minuten Bauen auf einem Rechner mit 12 Kernen)**, bis dahin antwortet nichts,
+2. baut daraus den Suchindex – **dieser erste Lauf dauert zwei bis drei Stunden (gemessen: 2 Stunden 45 Minuten auf einem Rechner mit 12 Kernen, das meiste davon Herunterladen der amtlichen Adressen; das Bauen selbst 38 Minuten)**, bis dahin antwortet nichts,
 3. antwortet danach auf Port 8001,
 4. holt einmal am Tag neue Daten und baut den Index neu. Währenddessen sucht er mit den alten weiter. Schlägt ein
    Herunterladen oder Bauen fehl, bleiben die alten Daten und er versucht es später erneut.
