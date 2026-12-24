@@ -1,0 +1,46 @@
+#!/bin/sh
+# Liefert den aktiven Stand dieses Rechners (Bauort) an beide Pods im Cluster, nacheinander, damit immer einer antwortet.
+# Wiederholbar: ein Pod mit demselben Stand wird übersprungen. Übertragung mit Prüfsummen, Übernahme durch
+# `geo-pipeline uebernehmen` im Pod (öffnen, umschalten, neu laden, sonst alter Stand). Fehler gehen an ntfy.
+# Die Übertragung ist gedrosselt (GEO_DROSSEL, Standard 250k/s): die Leitung des Bauorts trägt auch Entwicklungsserver.
+# Umgebung: GEO_ROOT, KUBECTL (mit KUBECONFIG des eingeschränkten Kontos), GEO_NTFY_URL.
+set -u
+KUBECTL=${KUBECTL:-kubectl}
+NS=${GEO_NAMESPACE:-geo}
+id=$(basename "$(readlink "$GEO_ROOT/aktiv")") || exit 1
+quelle="$GEO_ROOT/releases/$id"
+[ -f "$quelle/index/meta.json" ] || { echo "kein fertiger Stand unter $quelle" >&2; exit 1; }
+summen=$(mktemp) && trap 'rm -f "$summen"' EXIT
+(cd "$quelle" && sha256sum index/* protokoll.json) > "$summen" || exit 1
+fehler=0
+
+drosseln() {
+  if command -v pv >/dev/null 2>&1; then pv -q -L "${GEO_DROSSEL:-250k}"; else echo "pv fehlt: ohne Drosselung wird nicht übertragen" >&2; return 1; fi
+}
+
+an_pod() { # $1 = Pod, Rest = Befehl im Pod
+  pod=$1; shift
+  $KUBECTL -n "$NS" exec -i "$pod" -- sh -c "$@"
+}
+
+for pod in ${GEO_PODS:-geo-adressen-0 geo-adressen-1}; do
+  ist=$(an_pod "$pod" 'readlink /daten/aktiv || true' </dev/null) || { echo "$pod nicht erreichbar" >&2; fehler=1; continue; }
+  [ "$ist" = "releases/$id" ] && continue
+  echo "$pod: übertrage $id"
+  if tar -C "$quelle" -cf - index protokoll.json | gzip -1 | drosseln \
+    | an_pod "$pod" 'rm -rf "/daten/releases/$1" && mkdir -p "/daten/releases/$1" && gzip -dc | tar -xf - -C "/daten/releases/$1"' sh "$id" \
+    && an_pod "$pod" 'cd "/daten/releases/$1" && sha256sum --quiet -c -' sh "$id" < "$summen" \
+    && an_pod "$pod" 'geo-pipeline uebernehmen "$1"' sh "$id" </dev/null; then
+    echo "$pod: $id aktiv"
+  else
+    echo "$pod: Übertragung von $id fehlgeschlagen, alter Stand bleibt" >&2
+    fehler=1
+  fi
+done
+
+if [ "$fehler" -ne 0 ] && [ -n "${GEO_NTFY_URL:-}" ]; then
+  # die Adresse ist ein Geheimnis: über die Standardeingabe, nicht als Argument
+  printf 'url = "%s"\n' "$GEO_NTFY_URL" | curl -sS -m 20 -K - -H 'Title: geo: Veröffentlichung' -H 'Priority: high' \
+    -d "Stand $id ist nicht in allen Pods angekommen." >/dev/null 2>&1 || true
+fi
+exit "$fehler"

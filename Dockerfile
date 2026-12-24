@@ -1,34 +1,17 @@
-FROM python:3.11-slim AS spellfix-builder
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential libsqlite3-dev \
-    && rm -rf /var/lib/apt/lists/*
-WORKDIR /build
-COPY spellfix.c .
-RUN gcc -fPIC -shared spellfix.c -o spellfix.so
+# Dienst und Pipeline; die Daten kommen zur Laufzeit (Volume), nie ins Image.
+FROM rust:1-bookworm AS bau
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+RUN cargo build --release --locked -p geo-api -p geo-pipeline
 
-FROM python:3.11-slim
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    DATABASE_URL=sqlite:////data/autocomplete.db \
-    ASYNC_DATABASE_URL=sqlite+aiosqlite:////data/autocomplete.db \
-    DB_DOWNLOAD_URL=https://cloud.farshidhakimy.de/s/cFGAdoaME3mwP5p/download
+FROM registry.k8s.io/kubectl:v1.34.1 AS kubectl
 
-WORKDIR /app
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl libsqlite3-0 \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-COPY --from=spellfix-builder /build/spellfix.so /app/spellfix.so
-
-RUN chmod +x /app/docker-entrypoint.sh
-
-EXPOSE 8001
-ENV PYTHONPATH=/app
-ENTRYPOINT ["./docker-entrypoint.sh"]
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
+FROM debian:bookworm-slim
+# curl, pv und kubectl braucht deploy/geo-veroeffentlichen (Stand an laufende Pods liefern)
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl pv && rm -rf /var/lib/apt/lists/*
+COPY --from=kubectl /bin/kubectl /usr/local/bin/kubectl
+COPY --from=bau /src/target/release/geo-dienst /src/target/release/geo-pipeline /usr/local/bin/
+COPY deploy/geo-veroeffentlichen /usr/local/bin/geo-veroeffentlichen
+USER 10001:10001
+CMD ["geo-dienst"]

@@ -1,0 +1,14 @@
+[
+  {"land": "HH", "art": "strasse", "strasse": "Jungfernstieg", "stadt": "Hamburg"},
+  {"land": "BE", "art": "strasse", "strasse": "Unter den Linden", "stadt": "Berlin"},
+  {"land": "BY", "art": "strasse", "strasse": "Marienplatz", "stadt": "München"},
+  {"land": "SH", "art": "strasse", "strasse": "Holstenstraße", "stadt": "Kiel"},
+  {"land": "NW", "art": "strasse", "strasse": "Königsallee", "stadt": "Düsseldorf"},
+  {"land": "HE", "art": "strasse", "strasse": "Zeil", "stadt": "Frankfurt am Main"},
+  {"land": "SH", "art": "halt", "strasse": "Kiel Hbf", "stadt": "Kiel", "lat": 54.3233, "lon": 10.1394},
+  {"land": "BY", "art": "halt", "strasse": "München Hbf", "stadt": "München", "lat": 48.1371, "lon": 11.5754},
+  {"land": "HH", "art": "halt", "strasse": "Hamburg Hbf", "stadt": "Hamburg", "lat": 53.5531, "lon": 9.9937},
+  {"land": "SH", "art": "poi", "strasse": "Penny", "stadt": "Kiel", "lat": 54.3233, "lon": 10.1394},
+  {"land": "SH", "art": "reverse", "lat": 54.3233, "lon": 10.1394, "stadt": "Kiel"},
+  {"land": "HH", "art": "reverse", "lat": 53.5531, "lon": 9.9937, "stadt": "Hamburg"}
+]

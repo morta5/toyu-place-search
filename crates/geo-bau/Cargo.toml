@@ -1,0 +1,22 @@
+[package]
+name = "geo-bau"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+geo-core = { path = "../geo-core" }
+geo-quellen = { path = "../geo-quellen" }
+geo-osm = { path = "../geo-osm" }
+geo-merge = { path = "../geo-merge" }
+geo-index = { path = "../geo-index" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+sha2.workspace = true
+
+geo-testkit = { path = "../geo-testkit" }
+
+[dev-dependencies]
+tempfile.workspace = true

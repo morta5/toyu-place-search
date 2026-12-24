@@ -1,0 +1,15 @@
+[package]
+name = "geo-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+geo-core = { path = "../geo-core" }
+geo-merge = { path = "../geo-merge" }
+fst.workspace = true
+memmap2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

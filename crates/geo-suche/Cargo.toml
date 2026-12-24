@@ -1,0 +1,17 @@
+[package]
+name = "geo-suche"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+geo-core = { path = "../geo-core" }
+geo-index = { path = "../geo-index" }
+fst.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+geo-bau = { path = "../geo-bau" }
+geo-merge = { path = "../geo-merge" }
+tempfile.workspace = true

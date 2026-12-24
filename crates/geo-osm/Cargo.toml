@@ -1,0 +1,16 @@
+[package]
+name = "geo-osm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+geo-core = { path = "../geo-core" }
+osmpbf.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+geo-testkit = { path = "../geo-testkit" }
+tempfile.workspace = true

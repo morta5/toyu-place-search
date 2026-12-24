@@ -1,0 +1,16 @@
+[package]
+name = "geo-verkehr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+geo-core = { path = "../geo-core" }
+geo-index = { path = "../geo-index" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+geo-bau = { path = "../geo-bau" }
+tempfile.workspace = true
