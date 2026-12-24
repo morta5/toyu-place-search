@@ -22,6 +22,35 @@ curl -G http://127.0.0.1:8001/photon/api --data-urlencode 'q=Städtle 37, Vaduz'
 
 `GEO_AUTH_MODE=aus` switches authentication off: for local use only.
 
+## Run the image
+
+`ghcr.io/morta5/toyu-place-search` is public. It builds the index for what you choose, serves it and rebuilds it on a
+schedule; a new build is checked and switched atomically, and if download, build or check fail the old data stays.
+
+```sh
+docker run -p 8001:8001 -v geo-data:/data \
+  -e GEO_OSM_URL=https://download.geofabrik.de/europe/austria-latest.osm.pbf \
+  ghcr.io/morta5/toyu-place-search
+```
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `GEO_OSM_URL` | one extract, or a comma separated list; `url=CC:Name` fixes the country of an extract | – |
+| `GEO_PROFIL=de` | Germany with official address data and public transport stops (`GEO_BAU_JE_LAND=1`: state by state) | `osm` |
+| `GEO_UPDATE_HOURS` | age at which the data is rebuilt | `24` |
+| `GEO_RETRY_SECONDS` | wait after a failed build | `3600` |
+| `GEO_OPEN_RATE` | requests per minute and client address without a key | `1200` |
+| `GEO_TRUST_PROXY=1` | take the client address from `X-Forwarded-For` (only behind your own proxy) | off |
+| `GEO_AUTOCOMPLETE_ARTEN=street` | `/autocomplete` without `types` returns streets only, like the former service | all kinds |
+
+Until the first build has finished, nothing answers. The volume `/data` holds downloads and indexes (user 10001).
+
+| Data | Memory needed (build and serving) | Free disk |
+|---|---|---|
+| A small country (extract below 100 MB) | 1 GB | 1 GB |
+| Germany, state by state | 8 GB | 30 GB |
+| Europe (not tried) | 50–60 GB | 150 GB |
+
 ## Countries
 
 One index can hold one country, several, or a continent. Nothing about a country is configured in the code.
@@ -95,6 +124,7 @@ trademarks of toyu connected GbR: replace them in your own installation.
 |---|---|
 | `/autocomplete`, `/validate`, `/validate_voice`, `/reverse` | address search |
 | `/house_numbers?street_id=&street=` | all house numbers of a street found by `/autocomplete` |
+| `/static/address-autocomplete.js`, `/static/examples/` | the former library and its examples |
 | `/photon/api`, `/photon/reverse` | compatible with Photon (GeoJSON) |
 | `/nominatim/search` | compatible with Nominatim (basic form) |
 | `/route`, `/gh/route` | routing through Valhalla (`GEO_VALHALLA_URL`) |

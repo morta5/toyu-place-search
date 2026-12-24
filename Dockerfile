@@ -9,9 +9,14 @@ FROM registry.k8s.io/kubectl:v1.34.1 AS kubectl
 
 FROM debian:bookworm-slim
 # curl, pv und kubectl braucht deploy/geo-veroeffentlichen (Stand an laufende Pods liefern)
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl pv && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl pv tini && rm -rf /var/lib/apt/lists/*
 COPY --from=kubectl /bin/kubectl /usr/local/bin/kubectl
 COPY --from=bau /src/target/release/geo-dienst /src/target/release/geo-pipeline /usr/local/bin/
 COPY deploy/geo-veroeffentlichen /usr/local/bin/geo-veroeffentlichen
+COPY deploy/geo-start /usr/local/bin/geo-start
+RUN mkdir /data && chown 10001:10001 /data
+VOLUME /data
 USER 10001:10001
-CMD ["geo-dienst"]
+EXPOSE 8001
+ENTRYPOINT ["tini", "--"]
+CMD ["geo-start"]

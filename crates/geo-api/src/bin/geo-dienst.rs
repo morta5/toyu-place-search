@@ -115,6 +115,12 @@ async fn main() -> Result<()> {
             .mit_standard_arten(&a)
             .with_context(|| format!("GEO_AUTOCOMPLETE_ARTEN ungültig: {a}"))?;
     }
+    // alter Name (adresssuche.…): Browser dauerhaft zum neuen umleiten
+    if let Some(r) = umgebung("GEO_UMLEITUNG") {
+        state = state
+            .mit_umleitung(&r)
+            .with_context(|| format!("GEO_UMLEITUNG ungültig (alter.host=https://neuer.host): {r}"))?;
+    }
     // Routing: Valhalla läuft gekapselt (nur lokal erreichbar); ohne GEO_VALHALLA_URL antwortet /route mit 503
     if let Some(url) = umgebung("GEO_VALHALLA_URL") {
         let costing = umgebung("GEO_VALHALLA_COSTING").unwrap_or_else(|| "taxi".into());

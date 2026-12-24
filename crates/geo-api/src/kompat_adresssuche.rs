@@ -23,24 +23,25 @@ fn mit_land(mut antwort: Value, idx: &geo_index::Index, staat: u16) -> Value {
 }
 
 pub fn validierung_json(v: &Validierung) -> Value {
+    // wie die alte Adresssuche: immer alle Felder, fehlende als `null`
     let mut m = Map::new();
-    m.insert("exists".into(), v.exists.into());
-    let mut setze = |k: &str, w: Option<Value>| {
-        if let Some(w) = w {
-            m.insert(k.into(), w);
-        }
+    let mut setze = |k: &str, w: Value| {
+        m.insert(k.into(), w);
     };
-    setze("address_id", v.address_id.map(Into::into));
-    setze("street_name", v.street_name.clone().map(Into::into));
-    setze("city", v.city.clone().map(Into::into));
-    setze("postal_code", v.postal_code.clone().map(Into::into));
-    setze("house_number", v.house_number.clone().map(Into::into));
-    setze("latitude", v.latitude.map(Into::into));
-    setze("longitude", v.longitude.map(Into::into));
-    setze("distance_km", v.distance_km.map(Into::into));
-    setze("match_type", v.match_type.map(Into::into));
-    setze("confidence", v.confidence.map(Into::into));
-    setze("approximate", v.approximate.then(|| true.into()));
+    setze("exists", v.exists.into());
+    setze("address_id", v.address_id.into());
+    setze("street_name", v.street_name.clone().into());
+    setze("city", v.city.clone().into());
+    setze("postal_code", v.postal_code.clone().into());
+    setze("house_number", v.house_number.clone().into());
+    setze("latitude", v.latitude.into());
+    setze("longitude", v.longitude.into());
+    setze("distance_km", v.distance_km.into());
+    setze("match_type", v.match_type.into());
+    setze("confidence", v.confidence.into());
+    if v.approximate {
+        setze("approximate", true.into());
+    }
     Value::Object(m)
 }
 

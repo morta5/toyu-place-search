@@ -177,7 +177,7 @@ async fn k2_weicher_treffer_naechste_hausnummer() {
     assert_eq!(v["house_number"], "8");
     assert_eq!(v["match_type"], "nearest_house_number");
     assert_eq!(v["approximate"], true);
-    assert!(v["latitude"].is_f64() && v.get("address_id").is_none(), "{v}");
+    assert!(v["latitude"].is_f64() && v["address_id"].is_null(), "{v}");
     let (_, a) = get(
         &app,
         &format!("/autocomplete?query={}&types=address", q("Hauptstraße 8, Teststadt")),
@@ -340,7 +340,8 @@ async fn k4_ohne_nahe_hausnummer_nur_strasse_mit_fusspunkt() {
 async fn k4_nichts_in_der_naehe_ist_exists_false_200_und_grenzen_422() {
     let app = testapp();
     let (s, v) = get(&app, "/reverse?latitude=53.0&longitude=9.0").await;
-    assert_eq!((s, v), (StatusCode::OK, serde_json::json!({"exists": false})));
+    assert_eq!((s, v["exists"].as_bool()), (StatusCode::OK, Some(false)));
+    assert!(v["street_name"].is_null() && v.as_object().unwrap().len() == 11, "{v}");
     assert_eq!(
         get(&app, "/reverse?latitude=95&longitude=10").await.0,
         StatusCode::UNPROCESSABLE_ENTITY

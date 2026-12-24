@@ -1,6 +1,7 @@
 //! HTTP-Schicht des Geo-Dienstes. Die Verträge der Altdienste liegen in `kompat_*`-Modulen (docs/01),
 //! Betrieb (Gesundheit, Metriken, Verwaltung) in `betrieb`, Anmeldung und Schutz in `schutz`.
 
+mod alt;
 mod betrieb;
 mod kompat_adresssuche;
 mod kompat_nominatim;
@@ -59,6 +60,8 @@ pub struct AppState {
     /// Arten von `/autocomplete`, wenn die Anfrage kein `types` nennt
     pub(crate) standard_arten: u8,
     pub(crate) routing: Option<geo_routing::Valhalla>,
+    /// alter Rechnername -> neue Adresse (ohne Schrägstrich am Ende)
+    pub(crate) umleitung: Option<(String, String)>,
     pub(crate) verkehr: geo_verkehr::Verkehr,
     pub(crate) jwt_schluessel: Option<Vec<u8>>,
     pub(crate) start: Instant,
@@ -81,6 +84,7 @@ impl AppState {
             offene_rate: 1200,
             standard_arten: geo_suche::ART_ALLE,
             routing: None,
+            umleitung: None,
             verkehr: geo_verkehr::Verkehr::default(),
             jwt_schluessel: None,
             start: Instant::now(),
@@ -143,6 +147,17 @@ impl AppState {
         Some(self)
     }
 
+    /// Alter Name des Dienstes, `"alter.host=https://neuer.host"` (siehe `alt`); `None` bei falscher Form.
+    pub fn mit_umleitung(mut self: Arc<Self>, regel: &str) -> Option<Arc<Self>> {
+        let (host, ziel) = regel.split_once('=')?;
+        let (host, ziel) = (host.trim(), ziel.trim().trim_end_matches('/'));
+        if host.is_empty() || !ziel.starts_with("https://") {
+            return None;
+        }
+        Arc::get_mut(&mut self).expect("vor dem Start noch allein").umleitung = Some((host.into(), ziel.into()));
+        Some(self)
+    }
+
     /// `X-Forwarded-For` nur auswerten, wenn der Dienst hinter einem vertrauenswürdigen Proxy läuft.
     pub fn mit_proxy(mut self: Arc<Self>, vertraut: bool) -> Arc<Self> {
         Arc::get_mut(&mut self)
@@ -173,6 +188,11 @@ pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(web::wurzel))
         .route("/en", get(web::englisch))
+        .route("/de", get(web::deutsch))
+        .route("/static/{*datei}", get(alt::statisch))
+        .route("/docs", get(alt::doku))
+        .route("/redoc", get(alt::doku))
+        .route("/openapi.json", get(alt::doku))
         .route("/web/{datei}", get(web::datei))
         .route("/health", get(betrieb::health))
         .route("/health/ready", get(betrieb::bereit))
@@ -200,6 +220,7 @@ pub fn app(state: Arc<AppState>) -> Router {
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"message": "nicht gefunden"}))) })
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), schutz::schutz))
+        .layer(middleware::from_fn_with_state(state.clone(), alt::umleiten))
         .with_state(state)
 }
 

@@ -1,0 +1,48 @@
+#!/bin/sh
+# All-in-one start of the image: build the index if there is none, serve it, rebuild it on a schedule.
+# A rebuild is checked against the active index and switched atomically; if download, build or check fail, the old data stays.
+set -eu
+
+export GEO_ROOT="${GEO_ROOT:-/data}"
+export GEO_INDEX="${GEO_INDEX:-$GEO_ROOT/aktiv/index}"
+export GEO_BIND="${GEO_BIND:-0.0.0.0:8001}"
+export GEO_TELEMETRIE="${GEO_TELEMETRIE:-aus}"
+export TMPDIR="${TMPDIR:-$GEO_ROOT/tmp}"
+
+if [ -z "${GEO_OSM_URL:-}${GEO_OSM_DATEI:-}" ] && [ "${GEO_PROFIL:-}" != de ]; then
+  # nothing to import was chosen: serve an index that is provided from outside
+  [ -f "$GEO_INDEX/meta.json" ] && exec geo-dienst
+  echo "Choose what to import: GEO_OSM_URL=<extract url>[,<url>=CC:Name] or GEO_PROFIL=de" >&2
+  exit 2
+fi
+
+mkdir -p "$GEO_ROOT" "$TMPDIR"
+hours="${GEO_UPDATE_HOURS:-24}"
+retry="${GEO_RETRY_SECONDS:-3600}"
+
+# The builder tells the service to reload over /admin/reload, which needs a key: make one for this container start.
+if [ -z "${GEO_ADMIN_KEY:-}${GEO_KEYS_FILE:-}" ]; then
+  GEO_KEY_PEPPER="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  export GEO_KEY_PEPPER
+  created="$(geo-dienst key-erzeugen reload intern 'admin:*')"
+  GEO_ADMIN_KEY="$(printf '%s\n' "$created" | sed -n '1s/^[^:]*: //p')"
+  export GEO_ADMIN_KEY GEO_KEYS_FILE="$TMPDIR/keys.json"
+  { echo '['; printf '%s\n' "$created" | sed -n '3,$p'; echo ']'; } > "$GEO_KEYS_FILE"
+fi
+
+until [ -f "$GEO_INDEX/meta.json" ]; do
+  echo "No index yet: building (this can take long)" >&2
+  geo-pipeline lauf || { echo "Build failed, next try in ${retry}s" >&2; sleep "$retry"; }
+done
+
+(
+  while :; do
+    age=$(( $(date +%s) - $(stat -c %Y "$GEO_INDEX/meta.json") ))
+    wait=$(( hours * 3600 - age ))
+    [ "$wait" -le 0 ] || { sleep "$wait"; continue; }
+    GEO_RELOAD_URL="http://127.0.0.1:${GEO_BIND##*:}/admin/reload" geo-pipeline lauf ||
+      { echo "Update failed, the previous data stays; next try in ${retry}s" >&2; sleep "$retry"; }
+  done
+) &
+
+exec geo-dienst

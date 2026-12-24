@@ -9,13 +9,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./address-autocomplete.js": "./legacy/address-autocomplete.js"
   },
   "sideEffects": [
     "./dist/index.js"
   ],
   "files": [
     "dist",
+    "legacy",
     "README.md",
     "LICENSE"
   ],

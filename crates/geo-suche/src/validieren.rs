@@ -202,12 +202,22 @@ pub fn validate_voice(
     if code.is_empty() {
         return Validierung::default();
     }
+    // wie die Altlösung zuerst die gewöhnlichen Stufen: nur was dort fern oder unsicher ist, sucht nach dem Klang
+    let gewoehnlich = validate(idx, street_name, house_number, city, lat, lon);
+    if gewoehnlich.exists
+        && gewoehnlich.confidence.is_some_and(|k| k >= 0.89)
+        && gewoehnlich.distance_km.map_or(true, |d| d <= SPRACH_RADIUS_KM)
+    {
+        return gewoehnlich;
+    }
     let voll = geo_core::phonetik::koelner(street_name);
     let mut ids = idx.namen_exakt(&normalisiere_strasse(street_name).replace(' ', ""));
     ids.extend(idx.phonetik_aehnlich(&format!("s:{code}"), if code.len() >= 5 { 1 } else { 0 }, 2000));
     // auch der ganze Name klingt ähnlich (Endung falsch gesprochen: "Holstenstrase")
     ids.extend(idx.phonetik_aehnlich(&format!("k:{voll}"), if voll.len() >= 7 { 1 } else { 0 }, 2000));
-    let mut bester: Option<(f64, StrasseRef)> = None;
+    // bei gleichem Klang gewinnt die ähnlichere Schreibweise, dann die nähere Straße
+    let mut bester: Option<(f64, (f64, f64), StrasseRef)> = None;
+    let gehoert = normalisiere_strasse(street_name);
     for s in lade(idx, ids) {
         if stadt.as_deref().is_some_and(|c| !stadt_passt(&s, c)) {
             continue;
@@ -222,12 +232,18 @@ pub fn validate_voice(
         let konf = aehnlichkeit(&code, &geo_core::phonetik::koelner(&eigener_stamm))
             .max(aehnlichkeit(&st, &eigener_stamm))
             .max(aehnlichkeit(&voll, &geo_core::phonetik::koelner(&s.name)));
-        if konf >= SPRACH_SCHWELLE && bester.as_ref().map_or(true, |(k, _)| konf > *k) {
-            bester = Some((konf, s));
+        if konf >= SPRACH_SCHWELLE {
+            let gleichstand = (
+                aehnlichkeit(&gehoert, &normalisiere_strasse(&s.name)),
+                lat.zip(lon).map_or(0.0, |(la, lo)| -abstand_zu(&s, la, lo)),
+            );
+            if bester.as_ref().map_or(true, |(k, g, _)| (konf, gleichstand) > (*k, *g)) {
+                bester = Some((konf, gleichstand, s));
+            }
         }
     }
     match bester {
-        Some((k, s)) => ergebnis(idx, &s, house_number.trim(), "phonetic_voice", k, lat, lon),
+        Some((k, _, s)) => ergebnis(idx, &s, house_number.trim(), "phonetic_voice", k, lat, lon),
         None => Validierung::default(),
     }
 }

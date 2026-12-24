@@ -77,3 +77,16 @@ AGPL-3.0-only, see [license.txt](../license.txt).
 ## Develop
 
 `npm install && npm test`
+
+## Drop-in replacement for the old library
+
+`legacy/address-autocomplete.js` (served as `/static/address-autocomplete.js`, class `AddressAutocomplete`) keeps the options,
+callbacks, CSS classes and requests of the former adressSuche library. Points of interest and public transport stops are off
+by default, as before:
+
+```js
+new AddressAutocomplete({ input: "#address", apiUrl: "https://geo.example.org", includePois: true, includeStops: true,
+  onComplete: (address) => {} }); // a stop or POI has `type`, `name`, `latitude`, `longitude`
+```
+
+The web component and `GeoClient` choose with `types` (`street,address,poi,stop`).

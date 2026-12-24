@@ -36,8 +36,8 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
         return None;
     }
     match pfad {
-        "/" | "/en" | "/health" | "/health/ready" => None,
-        p if p.starts_with("/web/") && *methode == Method::GET => None,
+        "/" | "/en" | "/de" | "/docs" | "/redoc" | "/openapi.json" | "/health" | "/health/ready" => None,
+        p if (p.starts_with("/web/") || p.starts_with("/static/")) && *methode == Method::GET => None,
         // die Telemetrie meldet sich mit dem JWT des Fahrers an (nicht mit einem API-Schlüssel)
         "/telemetry/ws" => None,
         p if p.starts_with("/admin/") || p == "/metrics" => Some("admin:*"),
@@ -125,6 +125,12 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
         .unwrap_or_else(|| methode.clone());
     let offen = ist_offen(&gemeint, &pfad);
     let cors = origin.as_deref().and_then(|o| cors_erlaubt(&state, o, offen));
+    // offene Pfade erlauben wie die alte Adresssuche jede angekündigte Kopfzeile (ohne Cookies)
+    let angekuendigt = req
+        .headers()
+        .get(header::ACCESS_CONTROL_REQUEST_HEADERS)
+        .filter(|_| offen)
+        .cloned();
     state.anfragen.fetch_add(1, Ordering::Relaxed);
 
     let mut antwort = if methode == Method::OPTIONS {
@@ -184,7 +190,7 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
         kopf.insert(header::VARY, HeaderValue::from_static("Origin"));
         kopf.insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("authorization, x-api-key, content-type"),
+            angekuendigt.unwrap_or_else(|| HeaderValue::from_static("authorization, x-api-key, content-type")),
         );
         kopf.insert(
             header::ACCESS_CONTROL_ALLOW_METHODS,

@@ -27,6 +27,10 @@ pub async fn wurzel(kopf: HeaderMap) -> Response {
     seite(SEITE)
 }
 
+pub async fn deutsch() -> Response {
+    seite(SEITE)
+}
+
 pub async fn englisch() -> Response {
     seite(SEITE_EN)
 }
