@@ -19,7 +19,6 @@ fn feature(
     lat: f64,
     lon: f64,
     id: u32,
-    name: &str,
     strasse: &str,
     stadt: &str,
     plz: Option<&str>,
@@ -27,8 +26,9 @@ fn feature(
 ) -> Value {
     let mut props = json!({
         "osm_id": id,
-        "type": "address",
-        "name": name,
+        "type": "house",
+        "osm_key": "place",
+        "osm_value": "house",
         "street": strasse,
         "city": stadt,
     });
@@ -51,7 +51,6 @@ pub(crate) fn feature_aus_validierung(v: &Validierung) -> Option<Value> {
         v.latitude?,
         v.longitude?,
         v.address_id.unwrap_or(0),
-        s,
         s,
         v.city.as_deref()?,
         v.postal_code.as_deref(),

@@ -102,3 +102,38 @@ async fn browser_schluessel_gilt_nur_von_seiner_herkunft_und_mit_eigener_rate() 
     let (s, _) = get(&app, "/autocomplete?query=Te").await;
     assert_eq!(s, StatusCode::OK);
 }
+
+/// Programme, die einen Photon-Server erwarten (`/api`, `/api/`): dispatch-api, provider-api, Kunden-Web, Medical, Überwachung.
+#[tokio::test]
+async fn photon_unter_api_und_mit_den_feldern_die_die_programme_lesen() {
+    let app = testapp_kiel();
+    for pfad in [
+        "/api?q=Holstenstr&limit=1&lang=de",
+        "/api/?q=Holstenstr&limit=25&lang=de&lat=54.07&lon=9.98",
+    ] {
+        let (s, v) = get(&app, pfad).await;
+        assert_eq!(s, StatusCode::OK, "{pfad}");
+        assert!(!v["features"].as_array().unwrap().is_empty(), "{pfad}");
+    }
+    // Straße: nur `name` (sonst setzt provider-api „Holstenstraße, Holstenstraße, …“ zusammen)
+    let (_, v) = get(&app, "/api?q=Holstenstr&limit=1&osm_tag=highway").await;
+    let p = &v["features"][0]["properties"];
+    assert_eq!(
+        (p["type"].as_str(), p["street"].as_str()),
+        (Some("street"), None),
+        "{p}"
+    );
+    assert!(p["name"].is_string() && p["city"].is_string());
+    // Anschrift: `street` und `housenumber`, kein `name`, Art wie bei Photon
+    let (_, v) = get(&app, "/api?q=Holstenstra%C3%9Fe+10&lat=54.0735&lon=9.98").await;
+    let p = &v["features"][0]["properties"];
+    assert_eq!((p["type"].as_str(), p["name"].as_str()), (Some("house"), None), "{p}");
+    assert_eq!(
+        (p["street"].as_str(), p["housenumber"].as_str()),
+        (Some("Holstenstraße"), Some("10"))
+    );
+    assert_eq!(
+        (p["osm_key"].as_str(), p["osm_value"].as_str()),
+        (Some("place"), Some("house"))
+    );
+}

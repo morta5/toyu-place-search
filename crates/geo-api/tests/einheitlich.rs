@@ -178,7 +178,7 @@ async fn photon_properties_mit_type_category_brand_stop_id() {
     let p = &v["features"][0]["properties"];
     assert_eq!(
         (p["type"].as_str(), p["housenumber"].as_str(), p["city"].as_str()),
-        (Some("address"), Some("10"), Some("Neumünster"))
+        (Some("house"), Some("10"), Some("Neumünster"))
     );
 }
 

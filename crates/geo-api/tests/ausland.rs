@@ -108,7 +108,7 @@ async fn nichtlateinische_schrift_ohne_gemeindegrenze() {
     // ohne Akzente und klein getippt
     for q in ["οδος χαληδων", "Χάληδων", "Chalidon"] {
         let p = erster(&app, q).await;
-        assert_eq!(p["street"], "Οδός Χάληδων", "{q}: {p}");
+        assert_eq!(p["name"], "Οδός Χάληδων", "{q}: {p}");
         assert_eq!(p["city"], "Χανιά", "{q}");
     }
     let p = erster(&app, "Οδός Χάληδων 12, 731 31 Χανιά").await;
@@ -351,8 +351,33 @@ async fn andere_schreibweisen_von_orten_und_gemischte_strassennamen() {
     assert_eq!(erster(&app, "Scopie").await["name"], "Scopie");
     for q in ["Avenida de Almeida", "Av de Almeida Ribeiro", "亞美打利庇盧大馬路"] {
         let p = erster(&app, q).await;
-        assert_eq!(p["street"], "亞美打利庇盧大馬路 Avenida de Almeida Ribeiro", "{q}: {p}");
+        assert_eq!(p["name"], "亞美打利庇盧大馬路 Avenida de Almeida Ribeiro", "{q}: {p}");
     }
     let (_, _, v) = anfrage(&app, "GET", "/autocomplete?query=Sko&types=poi", None, None).await;
     assert_eq!(v.as_array().unwrap().len(), 1, "ein Ort, eine Zeile: {v}");
+}
+
+/// „Rathaus Neumünster“ meint das Rathaus in Neumünster, nicht eine Straße „Rathaus“ anderswo.
+#[tokio::test]
+async fn genannter_ort_schlaegt_gleichnamige_strasse_anderswo() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(54.07, 9.98, &[("place", "city"), ("name", "Neumünster")]);
+    w.knoten(48.68, 8.90, &[("place", "town"), ("name", "Aidlingen")]);
+    w.strasse(48.68, 8.90, &[("name", "Rathaus"), ("addr:city", "Aidlingen")]);
+    w.strasse(54.07, 9.988, &[("name", "Großflecken"), ("addr:city", "Neumünster")]);
+    w.knoten(
+        54.0701,
+        9.9885,
+        &[
+            ("amenity", "townhall"),
+            ("name", "Altes Rathaus"),
+            ("addr:city", "Neumünster"),
+        ],
+    );
+    let app = w.app();
+    let p = erster(&app, "Rathaus Neumünster").await;
+    assert_eq!(p["name"], "Altes Rathaus", "{p}");
+    // ohne Treffer im genannten Ort bleibt die Straße anderswo auffindbar
+    let p = erster(&app, "Rathaus Aidlingen").await;
+    assert_eq!(p["name"], "Rathaus", "{p}");
 }

@@ -14,9 +14,11 @@
 //! * Gleicher Rang: höhere Namensgüte, dann Art (Adresse, Straße, Haltestelle, POI), dann Name, dann Kennung.
 //! * Ein guter Treffer (Namensgüte ab 0,85) verdrängt alle Treffer unter 0,5 (schwache Nachzügler).
 
+use crate::autocomplete::{stadt_im_text, stadt_kandidaten};
 use crate::ziele::{naehe, GEWICHT_ADRESSE, GEWICHT_STRASSE};
 use crate::{
-    abstand_zu, autocomplete, parse_anschrift_mit, suche_ziele, validate, AutoAnfrage, StrassenTreffer, Validierung,
+    abstand_zu, autocomplete, parse_anschrift_mit, stadt_passt, suche_ziele, validate, AutoAnfrage, StrassenTreffer,
+    Validierung,
 };
 use geo_core::ZielArt;
 use geo_index::{Index, ZielRef};
@@ -35,6 +37,9 @@ pub struct SuchAnfrage {
     /// PLZ als eigenes Feld: grenzt die Straßensuche ein
     pub plz: Option<String>,
 }
+
+/// Abschlag für eine Straße außerhalb des genannten Orts.
+const ANDERER_ORT: f64 = 0.5;
 
 pub const ART_ADRESSE: u8 = 1;
 pub const ART_STRASSE: u8 = 2;
@@ -158,7 +163,24 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
             }
         }
     }
-    for t in strassen.drain(..) {
+    // Die Straßensuche weicht auf alle Orte aus, wenn es die Straße im genannten Ort nicht gibt. Solche Treffer stehen
+    // hinter dem, was im genannten Ort liegt ("Rathaus Neumünster"). Führt die Straße den Ort im Namen, war er Teil des Namens.
+    // Ohne Komma und Hausnummer ("Rathaus Neumünster") erkennt erst die Straßensuche den Ort am Ende
+    let im_text = || stadt_im_text(idx, &geo_core::normalisiere_strasse(&strassentext)).map(|(_, ort)| ort);
+    let orte = stadt
+        .clone()
+        .or_else(im_text)
+        .map(|o| stadt_kandidaten(&o))
+        .unwrap_or_default();
+    for mut t in strassen.drain(..) {
+        let name = geo_core::normalisiere_kompakt(&t.strasse.name);
+        if !orte.is_empty()
+            && !orte
+                .iter()
+                .any(|o| stadt_passt(&t.strasse, o) || name.contains(o.as_str()))
+        {
+            t.score *= ANDERER_ORT;
+        }
         let abstand = lage.map(|(la, lo)| abstand_zu(&t.strasse, la, lo));
         funde.push(Fund {
             rang: t.score * GEWICHT_STRASSE * naehe(abstand),
