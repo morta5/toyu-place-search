@@ -37,6 +37,7 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
     }
     match pfad {
         "/" | "/health" | "/health/ready" => None,
+        p if p.starts_with("/web/") && *methode == Method::GET => None,
         // die Telemetrie meldet sich mit dem JWT des Fahrers an (nicht mit einem API-Schlüssel)
         "/telemetry/ws" => None,
         p if p.starts_with("/admin/") || p == "/metrics" => Some("admin:*"),

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>toyu Adresssuche</title>
+<meta name="description" content="Adressen, Straßen, Orte und Haltestellen suchen: die Adresssuche von toyu.">
+<link rel="icon" href="/web/logo.png">
+<link rel="stylesheet" href="/web/seite.css">
+<script type="module" src="/web/seite.js"></script>
+</head>
+<body>
+<header><img src="/web/logo.png" alt="" width="48" height="48"><span>toyu <b>Adresssuche</b></span></header>
+<main>
+<h1>Adressen, Straßen, Orte und Haltestellen</h1>
+<p class="leise">Eine selbst betriebene Suche auf Basis von OpenStreetMap, ohne Cookies und ohne Dienste Dritter.</p>
+<section>
+  <h2>Ausprobieren</h2>
+  <geo-address-search label="Adresse, Ort oder Haltestelle" placeholder="z. B. Holstenstraße 1, Kiel" types="street,address,poi,stop"></geo-address-search>
+  <pre id="treffer" aria-live="polite">Wählen Sie einen Vorschlag, um die Antwort zu sehen.</pre>
+</section>
+<section>
+  <h2>Schnittstelle</h2>
+  <p>Lesende Anfragen brauchen keinen Schlüssel und sind je Internetadresse begrenzt.</p>
+  <ul class="beispiele">
+    <li><code>/autocomplete?query=Holstenstr&amp;city=Kiel</code><a href="/autocomplete?query=Holstenstr&amp;city=Kiel">öffnen</a></li>
+    <li><code>/validate?street=Holstenstraße&amp;house_number=1&amp;city=Kiel</code><a href="/validate?street=Holstenstra%C3%9Fe&amp;house_number=1&amp;city=Kiel">öffnen</a></li>
+    <li><code>/reverse?lat=54.3233&amp;lon=10.1228</code><a href="/reverse?lat=54.3233&amp;lon=10.1228">öffnen</a></li>
+    <li><span><code>/photon/api?q=Kiel Hbf</code> (wie Photon)</span><a href="/photon/api?q=Kiel%20Hbf">öffnen</a></li>
+    <li><span><code>/nominatim/search?q=Holstenstraße 1, Kiel</code> (wie Nominatim)</span><a href="/nominatim/search?q=Holstenstra%C3%9Fe%201%2C%20Kiel">öffnen</a></li>
+  </ul>
+</section>
+<section>
+  <h2>In die eigene Seite einbauen</h2>
+  <pre>&lt;script type="module" src="https://geo-search.toyumobility.de/web/index.js"&gt;&lt;/script&gt;
+&lt;geo-address-search api-url="https://geo-search.toyumobility.de"&gt;&lt;/geo-address-search&gt;</pre>
+  <p>Die Auswahl kommt als Ereignis <code>geo-select</code>. Der Dienst ist freie Software (AGPL-3.0):
+  <a href="https://github.com/morta5/toyu-place-search">Quelltext und Dokumentation</a>.</p>
+</section>
+<section>
+  <h2>Datenschutz</h2>
+  <p>Die Suche selbst speichert Ihre Anfragen nicht. Der vorgeschaltete Server führt zum Schutz vor Missbrauch ein
+  Zugriffsprotokoll mit Zeitpunkt, Internetadresse und aufgerufener Adresse (einschließlich der Suchanfrage). Die Seite setzt
+  keine Cookies und lädt nichts von anderen Anbietern.</p>
+</section>
+</main>
+<footer>
+  <p>Daten: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL) ·
+  Adressdaten der Länder über Esri Deutschland Open Data · Haltestellen: DELFI e.V. (CC BY)</p>
+  <p>toyu connected GbR · <a href="https://dispatch.toyumobility.de/impressum">Impressum</a> ·
+  <a href="https://dispatch.toyumobility.de/datenschutz">Datenschutz</a></p>
+</footer>
+</body>
+</html>

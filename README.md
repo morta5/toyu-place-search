@@ -48,6 +48,11 @@ part of this repository; see [ATTRIBUTION.md](ATTRIBUTION.md) for their terms. B
 switches atomically and tells the service to reload (`GEO_RELOAD_URL`). A rejected build leaves the old index in place.
 Schedule it with cron, systemd or a Kubernetes CronJob. `geo-pipeline wache-dienst` alerts when a service serves old data.
 
+## Start page
+
+Browsers opening `/` get a try-out page with the JavaScript library served from `/web/`. It carries the branding, imprint and
+privacy text of the toyu instance: change `crates/geo-api/web/` if you run your own.
+
 ## API
 
 | Path | Contract |

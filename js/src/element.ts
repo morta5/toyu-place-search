@@ -45,6 +45,7 @@ export function createElementClass(): CustomElementConstructor {
       this.status = document.createElement("div");
       const attributes: Record<string, string> = {
         id,
+        part: "input",
         type: "text",
         role: "combobox",
         autocomplete: "off",

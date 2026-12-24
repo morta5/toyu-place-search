@@ -1,0 +1,21 @@
+/* Farben der toyu-Fahrtbuchung (core/src/design.rs) */
+:root{color-scheme:light dark;--flaeche:#FEFFEC;--karte:#FFFFFF;--text:#212529;--leise:#5c636a;--rand:#DEE2E6;--marke:#D17F7F;--auf-marke:#000}
+@media (prefers-color-scheme:dark){:root{--flaeche:#272921;--karte:#212529;--text:#DEE2E6;--leise:#ADB5BD;--rand:#495057}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--flaeche);color:var(--text)}
+header,main,footer{max-width:46rem;margin:0 auto;padding:1rem}
+header{display:flex;align-items:center;gap:.75rem;font-size:1.25rem}
+header img{border-radius:12px}
+h1{font-size:clamp(1.6rem,6vw,2.4rem);line-height:1.15;margin:.5rem 0}
+h2{font-size:1.15rem;margin:0 0 .75rem}
+.leise,footer{color:var(--leise)}
+section{background:var(--karte);border:1px solid var(--rand);border-radius:16px;padding:1.25rem;margin:1rem 0}
+a{color:inherit;text-decoration-color:var(--marke);text-decoration-thickness:2px}
+a:focus-visible{outline:3px solid var(--marke);outline-offset:2px}
+pre{overflow-x:auto;background:var(--flaeche);border:1px solid var(--rand);border-radius:8px;padding:.75rem;font-size:.85rem}
+code{font-size:.9em;overflow-wrap:anywhere}
+.beispiele{list-style:none;margin:0;padding:0}
+.beispiele li{display:flex;gap:1rem;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--rand)}
+geo-address-search{--geo-background:var(--karte);--geo-color:var(--text);--geo-highlight:var(--marke);--geo-highlight-color:var(--auf-marke)}
+geo-address-search::part(input){border:2px solid var(--marke);border-radius:10px;background:var(--karte);color:var(--text)}
+footer{font-size:.85rem}

@@ -11,6 +11,7 @@ mod schutz;
 mod suche_json;
 mod telemetrie;
 mod verkehr_api;
+mod web;
 
 use arc_swap_ersatz::Tauschbar;
 use axum::{
@@ -170,7 +171,8 @@ impl AppState {
 
 pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/", get(betrieb::wurzel))
+        .route("/", get(web::wurzel))
+        .route("/web/{datei}", get(web::datei))
         .route("/health", get(betrieb::health))
         .route("/health/ready", get(betrieb::bereit))
         .route("/metrics", get(betrieb::metriken))
