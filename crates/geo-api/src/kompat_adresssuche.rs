@@ -58,6 +58,7 @@ pub async fn autocomplete(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery)
     let mut p = Params::aus(q.as_deref());
     let query = p.text("query", 1, 512);
     let city = p.text_opt("city", 128);
+    let plz = p.text_opt("postcode", 16);
     let (lat, lon) = standort(&mut p);
     let limit = p.ganzzahl("limit", 1, 100, 10);
     let arten = arten_param(&mut p, s.standard_arten);
@@ -74,6 +75,7 @@ pub async fn autocomplete(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery)
             limit: limit as usize,
             arten,
             land,
+            plz,
         },
     );
     Ok(Json(Value::Array(
@@ -115,6 +117,21 @@ pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> R
     let idx = s.index.hole();
     let v = geo_suche::reverse(&idx, lat, lon, max);
     Ok(Json(mit_land(validierung_json(&v), &idx, v.staat)))
+}
+
+/// Orte mit PLZ für die Formularfelder „PLZ“ und „Ort“: Anfang von Name oder PLZ.
+pub async fn orte(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Json<Value>, Ungueltig> {
+    let mut p = Params::aus(q.as_deref());
+    let query = p.text("query", 1, 128);
+    let limit = p.ganzzahl("limit", 1, 50, 10);
+    p.fertig()?;
+    let idx = s.index.hole();
+    Ok(Json(Value::Array(
+        geo_suche::orte(&idx, &query, limit as usize)
+            .into_iter()
+            .map(|(city, plz)| json!({"city": city, "postal_code": plz}))
+            .collect(),
+    )))
 }
 
 /// Alle Hausnummern einer Straße aus `/autocomplete` (`street_id`), natürlich sortiert. `street` (der Straßenname) schützt vor einer

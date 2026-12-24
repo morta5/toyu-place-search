@@ -12,6 +12,7 @@
 <link rel="icon" type="image/png" href="/web/favicon.png" media="(prefers-color-scheme: light)">
 <link rel="icon" type="image/png" href="/web/favicon-dunkel.png" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/web/seite.css">
+<script src="/static/address-autocomplete.js" defer></script>
 <script type="module" src="/web/seite.js"></script>
 </head>
 <body>
@@ -34,12 +35,14 @@
   </div>
   <div id="f-suche" role="tabpanel" aria-labelledby="r-suche">
     <geo-address-search label="Address, place or stop" placeholder="e.g. Kieler Straße Neumünster"></geo-address-search>
+    <p class="naehe leise" id="naehe" aria-live="polite"></p>
     <div class="ergebnis" id="e-suche" aria-live="polite"><p class="leise">Pick a suggestion to see the response.</p></div>
   </div>
   <div id="f-pruefen" role="tabpanel" aria-labelledby="r-pruefen" hidden>
     <form id="pruefen">
       <label>Street<input name="street_name" required placeholder="Holstenstraße" autocomplete="off"></label>
       <label>House number<input name="house_number" required placeholder="1" autocomplete="off"></label>
+      <label>Postcode (optional)<input name="postcode" inputmode="numeric" placeholder="24103" autocomplete="off"></label>
       <label>City (optional)<input name="city" placeholder="Kiel" autocomplete="off"></label>
       <button class="knopf haupt">Validate address</button>
     </form>
@@ -75,12 +78,12 @@
 </section>
 <section>
   <h2>Privacy</h2>
-  <p>The search does not store your queries, and the front server keeps no access log with search queries for this address. To prevent abuse, requests per internet address are limited in memory. The page sets no cookies and loads nothing from third parties unless you load the map.</p>
+  <p>The search does not store your queries, and the front server keeps no access log with search queries for this address. To prevent abuse, requests per internet address are limited in memory. The page sets no cookies and loads nothing from third parties unless you load the map. To list nearby results first, our own server estimates your place roughly from your internet address; if you allow it, the page uses your device location instead. The position is rounded to about 1 km, not stored and not logged. You can switch this off; only your browser remembers that choice.</p>
 </section>
 </main>
 <footer>
   <p><a href="https://github.com/morta5/toyu-place-search">GitHub</a> · <a href="https://github.com/morta5/toyu-place-search#readme">Documentation</a> · <a href="https://github.com/morta5/toyu-place-search/issues">Report an issue</a> · <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a></p>
-  <p>Data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · German state address data via Esri Deutschland Open Data · Stops: DELFI e.V. (CC BY)</p>
+  <p>Data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · German state address data via Esri Deutschland Open Data · Stops: DELFI e.V. (CC BY) · Place from IP address: <a href="https://db-ip.com">IP geolocation by DB-IP</a> (CC BY 4.0)</p>
   <p>toyu connected GbR · <a href="https://dispatch.toyumobility.de/impressum">Impressum</a> · <a href="https://dispatch.toyumobility.de/datenschutz">Datenschutz</a></p>
 </footer>
 </body>

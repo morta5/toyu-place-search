@@ -53,7 +53,16 @@ pub(crate) fn stadt_kandidaten(ort: &str) -> Vec<String> {
 
 /// Stufe 1: Ort und PLZ filtern. Stufe 2: ohne diese Filter (Straße aus dem Text, Ort nur als Bonus-losen Fallback).
 /// Stufe 3: der ganze Text als Straßenname ("Neuer Wall", "Unter den Linden"), falls die Trennung nichts ergibt.
+///
+/// Eine PLZ, zu der nichts passt, fällt zuerst allein weg: der genannte Ort gilt weiter.
 pub fn autocomplete(idx: &Index, a: &AutoAnfrage) -> Vec<StrassenTreffer> {
+    if a.plz.is_some() {
+        let treffer = suche(idx, a, true, true);
+        if !treffer.is_empty() {
+            return treffer;
+        }
+        return autocomplete(idx, &AutoAnfrage { plz: None, ..a.clone() });
+    }
     for (trennen, filtern) in [(true, true), (true, false), (false, false)] {
         let treffer = suche(idx, a, trennen, filtern);
         if !treffer.is_empty() {
@@ -228,6 +237,27 @@ mod tests {
         let t = autocomplete(index(), &auto("Bahnhofstraße Nachbarort"));
         assert!(!t.is_empty(), "die Ortstrennung ließ nichts übrig");
         assert_eq!(t[0].strasse.name, "Bahnhofstraße");
+    }
+
+    #[test]
+    fn unpassende_plz_laesst_den_ort_gelten() {
+        let mit_ort = autocomplete(
+            index(),
+            &AutoAnfrage {
+                city: Some("Nachbarort".into()),
+                ..auto("Hauptstr")
+            },
+        );
+        let beides = autocomplete(
+            index(),
+            &AutoAnfrage {
+                city: Some("Nachbarort".into()),
+                plz: Some("00000".into()),
+                ..auto("Hauptstr")
+            },
+        );
+        let namen = |t: &[StrassenTreffer]| t.iter().map(|x| x.strasse.id).collect::<Vec<_>>();
+        assert_eq!(namen(&beides), namen(&mit_ort));
     }
 
     #[test]

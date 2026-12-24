@@ -1,10 +1,10 @@
 // Reiter, Proben und Karte der Startseite. Antworten werden nur als Text eingesetzt, nie als HTML.
-import { GeoClient, formatSuggestion } from "./index.js";
+import { GeoClient, findPosition, formatSuggestion } from "./index.js";
 
 const en = document.documentElement.lang === "en";
 const T = en
-  ? { coords: "Coordinates", found: "Address found", none: "No address found", invalid: "Address does not exist", response: "Response", error: "Address search unavailable", nolocation: "Location not available", distance: "Distance", osm: "OpenStreetMap contributors" }
-  : { coords: "Koordinaten", found: "Adresse gefunden", none: "Keine Adresse gefunden", invalid: "Adresse gibt es nicht", response: "Antwort", error: "Adresssuche nicht erreichbar", nolocation: "Standort nicht verfügbar", distance: "Entfernung", osm: "OpenStreetMap-Mitwirkende" };
+  ? { coords: "Coordinates", found: "Address found", none: "No address found", invalid: "Address does not exist", response: "Response", error: "Address search unavailable", nolocation: "Location not available", near: "Nearby results first:", nearIp: (city) => `near ${city || "you"} (approximate, from your IP address)`, nearGps: "near your device location (GPS)", precise: "Use my exact location", off: "Turn off", isOff: "Results are not sorted by your position.", on: "Turn on", estimated: "House number not recorded, position estimated", distance: "Distance", osm: "OpenStreetMap contributors" }
+  : { coords: "Koordinaten", found: "Adresse gefunden", none: "Keine Adresse gefunden", invalid: "Adresse gibt es nicht", response: "Antwort", error: "Adresssuche nicht erreichbar", nolocation: "Standort nicht verfügbar", near: "Zuerst Treffer", nearIp: (city) => `in der Nähe von ${city || "Ihnen"} (ungefähr, aus der IP)`, nearGps: "in der Nähe Ihres Standorts (GPS)", precise: "Genauen Standort verwenden", off: "Aus", isOff: "Die Treffer werden nicht nach Ihrem Standort sortiert.", on: "Einschalten", estimated: "Hausnummer nicht erfasst, Lage geschätzt", distance: "Entfernung", osm: "OpenStreetMap-Mitwirkende" };
 const $ = (id) => document.getElementById(id);
 const geo = new GeoClient({ apiUrl: "" });
 
@@ -66,10 +66,62 @@ async function request(id, path, values, done) {
   }
 }
 
-$("pruefen").addEventListener("submit", (e) => {
+// Treffer in der Nähe zuerst: GPS, falls schon erlaubt (oder auf Klick), sonst grob aus der IP, sonst gar nicht.
+const search = document.querySelector("geo-address-search");
+let visitor = null;
+
+function setting(value) {
+  try {
+    if (value === undefined) return localStorage.getItem("geo-bias");
+    localStorage.setItem("geo-bias", value);
+  } catch {
+    // gesperrter Speicher: die Wahl gilt bis zum Neuladen
+  }
+}
+
+async function bias({ ask = false, off = setting() === "off" } = {}) {
+  const found = off ? null : await findPosition({ apiUrl: location.origin, gps: true, ip: true, ask, lang: document.documentElement.lang });
+  visitor = found;
+  for (const [name, value] of [["lat", found?.lat], ["lon", found?.lon]]) {
+    if (value === undefined) search.removeAttribute(name);
+    else search.setAttribute(name, value);
+  }
+  const button = (text, action) => {
+    const b = element("button", text, "textknopf");
+    b.type = "button";
+    b.addEventListener("click", action);
+    return b;
+  };
+  const parts = [];
+  if (off) {
+    parts.push(T.isOff, " ", button(T.on, () => (setting("on"), bias({ off: false }))));
+  } else {
+    if (found) parts.push(`${T.near} ${found.source === "gps" ? T.nearGps : T.nearIp(found.city)}. `);
+    if (found?.source !== "gps" && navigator.geolocation) parts.push(button(T.precise, () => bias({ ask: true, off: false })), " ");
+    if (found) parts.push(button(T.off, () => (setting("off"), bias({ off: true }))));
+  }
+  $("naehe").replaceChildren(...parts);
+}
+bias();
+
+const check = $("pruefen");
+function validate() {
+  const values = new FormData(check);
+  values.delete("postcode"); // die Prüfung kennt keine PLZ; sie grenzt nur die Vorschläge ein
+  request("e-pruefen", "/validate", values, (d) =>
+    show("e-pruefen", d.exists ? `✓ ${T.found}` : `✗ ${T.invalid}`, d.exists ? [address(d), d.approximate ? T.estimated : "", position(d)] : [], d));
+}
+check.addEventListener("submit", (e) => {
   e.preventDefault();
-  request("e-pruefen", "/validate", new FormData(e.target), (d) =>
-    show("e-pruefen", d.exists ? `✓ ${T.found}` : `✗ ${T.invalid}`, d.exists ? [address(d), position(d)] : [], d));
+  validate();
+});
+// Jedes Feld schlägt für sich vor, eingegrenzt durch die anderen.
+new globalThis.AddressAutocomplete({
+  inputs: { street: check.street_name, housenumber: check.house_number, postcode: check.postcode, city: check.city },
+  apiUrl: location.origin,
+  proximity: () => visitor,
+  theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+  onComplete: validate,
 });
 
 const form = $("rueck");

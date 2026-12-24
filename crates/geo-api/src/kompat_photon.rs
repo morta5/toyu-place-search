@@ -79,6 +79,7 @@ pub(crate) fn suche_features(
             limit,
             arten,
             land,
+            plz: None,
         },
     );
     funde

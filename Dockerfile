@@ -8,6 +8,10 @@ RUN cargo build --release --locked -p geo-api -p geo-pipeline
 FROM registry.k8s.io/kubectl:v1.34.1 AS kubectl
 
 FROM debian:bookworm-slim
+# links the package on GitHub to its repository
+LABEL org.opencontainers.image.source="https://github.com/morta5/toyu-place-search" \
+      org.opencontainers.image.description="Self-hosted address and place search" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 # curl, pv und kubectl braucht deploy/geo-veroeffentlichen (Stand an laufende Pods liefern)
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl pv tini && rm -rf /var/lib/apt/lists/*
 COPY --from=kubectl /bin/kubectl /usr/local/bin/kubectl

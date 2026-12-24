@@ -1,43 +1,93 @@
-# toyu-place-search
+# toyu place search
 
-Selbst betriebene Suche nach Adressen, Straßen, Orten von Interesse und Haltestellen aus
-[OpenStreetMap](https://www.openstreetmap.org/copyright). Ein Dienst in Rust mit eingeblendetem Index, ohne Datenbank.
-[English](README.md)
+Eine Adresssuche zum Selbstbetreiben. Sie findet Straßen, Hausnummern, Orte wie Geschäfte oder Arztpraxen sowie Bus- und
+Bahnhaltestellen und macht schon beim Tippen Vorschläge. Außerdem prüft sie, ob es eine Adresse gibt, und nennt die
+Adresse zu einem Punkt auf der Karte.
 
-Die frühere Adresssuche in Python liegt auf dem Zweig [`legacy-adresssuche`](../../tree/legacy-adresssuche).
+Die Daten stammen aus [OpenStreetMap](https://www.openstreetmap.org/copyright), für Deutschland zusätzlich aus den
+amtlichen Adresslisten der Bundesländer und dem bundesweiten Haltestellenverzeichnis.
 
-## Schnellstart (jedes Land)
+Ausprobieren: <https://geo-search.toyumobility.de> · English: [README.md](README.md)
 
-Einen Auszug von [download.geofabrik.de](https://download.geofabrik.de/) holen, dann:
+## Schnellstart: ganz Deutschland
+
+Sie brauchen [Docker](https://docs.docker.com/get-docker/), **8 GB freien Arbeitsspeicher** und **30 GB freien
+Plattenplatz**.
 
 ```sh
-cargo build --release
-mkdir -p index
-target/release/geo-pipeline bauen <auszug>.osm.pbf index erster
-GEO_INDEX=index GEO_AUTH_MODE=aus GEO_TELEMETRIE=aus target/release/geo-dienst
+docker run -d --name place-search --restart unless-stopped \
+  -p 8001:8001 -v place-search-data:/data \
+  ghcr.io/morta5/toyu-place-search
 ```
 
-`GEO_AUTH_MODE=aus` schaltet die Anmeldung ab: nur für den eigenen Rechner.
+Mehr ist nicht nötig, es braucht keine Einstellungen. Der Dienst
 
-## Länder
+1. lädt die Daten für Deutschland (Adressen, Haltestellen und Orte),
+2. baut daraus den Suchindex – **dieser erste Lauf dauert etwa eine Stunde (Herunterladen und rund 35 Minuten Bauen auf einem Rechner mit 12 Kernen)**, bis dahin antwortet nichts,
+3. antwortet danach auf Port 8001,
+4. holt einmal am Tag neue Daten und baut den Index neu. Währenddessen sucht er mit den alten weiter. Schlägt ein
+   Herunterladen oder Bauen fehl, bleiben die alten Daten und er versucht es später erneut.
 
-Staat und Kennung kommen aus der Staatsgrenze im Auszug (liegen mehr als 10 % außerhalb, fehlen die Felder;
-`GEO_STAAT=MC:Monaco` setzt sie). Die Formen der Postleitzahlen lernt der Index aus den Daten, Orte kommen aus
-Gemeindegrenzen oder der nächsten Ortschaft, Akzente lateinischer und griechischer Buchstaben sind beim Suchen freiwillig.
-Grenzen: Abkürzungen, Klangähnlichkeit und Art-Begriffe sind deutsch; Routing und Verkehr nehmen derzeit nur Koordinaten
-in Deutschland an.
+Fortschritt ansehen:
 
-## Deutschland und täglicher Stand
+```sh
+docker logs -f place-search
+```
 
-`GEO_PROFIL=de geo-pipeline lauf` ergänzt amtliche Adressen und Haltestellen (nicht Teil dieses Repositories, Bedingungen in
-[ATTRIBUTION.md](ATTRIBUTION.md)); der Bau braucht rund 7 GB Arbeitsspeicher. Der Lauf holt, baut, prüft gegen den aktiven
-Stand, schaltet atomar um und lässt den Dienst neu laden; ein verworfener Bau ändert nichts.
+Wenn er fertig ist: <http://localhost:8001/> im Browser öffnen oder direkt fragen:
 
-## Tests und Lizenz
+```sh
+curl "http://localhost:8001/autocomplete?query=Holstenstra%C3%9Fe%20Kiel"
+```
 
-`cargo test --workspace`, `cd js && npm install && npm test`. [GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy.
+Das fertige Image steht unter
+[Packages](https://github.com/morta5/toyu-place-search/pkgs/container/toyu-place-search).
 
-## Name und Logo
+## Ein anderes Land
 
-Name und Logo „toyu“ (`crates/geo-api/web/logo*.png`, `favicon*.png`) fallen nicht unter die Lizenz des Codes. Sie sind Kennzeichen
-der toyu connected GbR: Ersetzen Sie sie in einer eigenen Installation.
+Suchen Sie auf [download.geofabrik.de](https://download.geofabrik.de/) eine Datei mit der Endung `.osm.pbf` aus und geben
+Sie deren Adresse an:
+
+```sh
+docker run -d --name place-search -p 8001:8001 -v place-search-data:/data \
+  -e GEO_OSM_URL=https://download.geofabrik.de/europe/austria-latest.osm.pbf \
+  ghcr.io/morta5/toyu-place-search
+```
+
+Ein kleines Land braucht etwa 1 GB Arbeitsspeicher und Plattenplatz. Mehr dazu (englisch):
+[docs/countries.md](docs/countries.md).
+
+## Einstellungen
+
+Gesetzt wird mit `-e NAME=Wert`. Alle sind freiwillig.
+
+| Name | Wirkung | Ohne Angabe | Beispiel |
+|---|---|---|---|
+| `GEO_OSM_URL` | Welches Land geladen wird: die Download-Adresse einer OpenStreetMap-Datei. Mehrere Länder mit Komma trennen. | Deutschland | `https://download.geofabrik.de/europe/austria-latest.osm.pbf` |
+| `GEO_UPDATE_HOURS` | Wie alt die Daten werden dürfen (in Stunden), bevor sie neu geholt werden. `0`: nie aktualisieren. | `24` | `168` (wöchentlich) |
+| `GEO_RETRY_SECONDS` | Wartezeit nach einem fehlgeschlagenen Lauf. | `3600` | `600` |
+| `GEO_OPEN_RATE` | Wie viele Anfragen ein Besucher pro Minute stellen darf. | `1200` | `300` |
+| `GEO_TRUST_PROXY` | Auf `1` setzen, wenn ein eigener Webserver (etwa nginx oder Traefik) davorsteht. Dann liest der Dienst die Internetadresse des Besuchers von diesem. Sonst nicht setzen. | aus | `1` |
+| `GEO_AUTOCOMPLETE_ARTEN` | Auf `street` setzen, wenn Vorschläge ohne ausdrücklichen Wunsch nur Straßen enthalten sollen. | alles | `street` |
+| `GEO_IP_LOCATION` | Der Dienst kann aus der Internetadresse grob schätzen, wo ein Besucher ist, und Nahes zuerst zeigen. `0` schaltet das ab. | an | `0` |
+
+Die vollständige Liste: [docs/settings.md](docs/settings.md) (englisch).
+
+## Auf der eigenen Website
+
+```html
+<input id="adresse">
+<script src="https://IHR-SERVER/static/address-autocomplete.js"></script>
+<script>
+  new AddressAutocomplete({ input: "#adresse", apiUrl: "https://IHR-SERVER", onComplete: (adresse) => console.log(adresse) });
+</script>
+```
+
+Das geht auch mit getrennten Feldern für Straße, Hausnummer, PLZ und Ort sowie als Web Component. Alle Möglichkeiten:
+[js/README.md](js/README.md).
+
+## Lizenz und Datenquellen
+
+Programmcode: [GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy. Name und Logo „toyu“ sind Marken der
+toyu connected GbR und nicht von dieser Lizenz erfasst. Die Daten haben eigene Bedingungen; wo Sie Treffer zeigen, müssen
+Sie die Quellen nennen: [ATTRIBUTION.md](ATTRIBUTION.md).

@@ -32,6 +32,8 @@ pub struct SuchAnfrage {
     pub arten: u8,
     /// ISO-Kennung: nur Treffer dieses Staats
     pub land: Option<String>,
+    /// PLZ als eigenes Feld: grenzt die Straßensuche ein
+    pub plz: Option<String>,
 }
 
 pub const ART_ADRESSE: u8 = 1;
@@ -132,7 +134,7 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
                 query: strassentext.clone(),
                 city: stadt.clone(),
                 land: a.land.clone(),
-                plz: anschrift.plz.clone(),
+                plz: a.plz.clone().or_else(|| anschrift.plz.clone()),
                 lat: a.lat,
                 lon: a.lon,
                 limit,

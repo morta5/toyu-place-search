@@ -124,3 +124,20 @@ pub fn testapp_kiel() -> Testapp {
         _dir: dir,
     }
 }
+
+pub fn testapp_mit_standort(datei: std::path::PathBuf) -> Testapp {
+    testapp_kiel_mit(|s| s.mit_ip_datenbank(datei).mit_proxy(true))
+}
+
+/// GET mit der Adresse, die der Proxy davor meldet.
+pub async fn anfrage_von(app: &Testapp, uri: &str, ip: &str) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let anfrage = Request::builder()
+        .uri(uri)
+        .header("x-forwarded-for", ip)
+        .body(Body::empty())
+        .unwrap();
+    let r = app.router.clone().oneshot(anfrage).await.unwrap();
+    let (status, kopf) = (r.status(), r.headers().clone());
+    let bytes = r.into_body().collect().await.unwrap().to_bytes();
+    (status, kopf, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}

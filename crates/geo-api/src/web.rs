@@ -55,6 +55,9 @@ pub async fn datei(Path(name): Path<String>) -> Response {
         "seite.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/seite.js")),
         "seite.css" => ("text/css; charset=utf-8", include_bytes!("../web/seite.css")),
         "icons.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/icons.js")),
+        "view.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/view.js")),
+        "position.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/position.js")),
+        "logo.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/logo.js")),
         // Leaflet 1.9.4 (BSD-2-Clause) für die Karte der Startseite
         "leaflet.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/leaflet.js")),
         "leaflet.css" => ("text/css; charset=utf-8", include_bytes!("../web/leaflet.css")),

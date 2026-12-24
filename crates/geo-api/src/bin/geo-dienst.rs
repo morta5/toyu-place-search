@@ -115,6 +115,10 @@ async fn main() -> Result<()> {
             .mit_standard_arten(&a)
             .with_context(|| format!("GEO_AUTOCOMPLETE_ARTEN ungültig: {a}"))?;
     }
+    // ungefährer Standort für /locate: MMDB-Datei auf diesem Rechner
+    if let Some(d) = umgebung("GEO_IP_DB") {
+        state = state.mit_ip_datenbank(d.into());
+    }
     // alter Name (adresssuche.…): Browser dauerhaft zum neuen umleiten
     if let Some(r) = umgebung("GEO_UMLEITUNG") {
         state = state

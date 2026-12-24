@@ -9,6 +9,7 @@ An index you build contains data with its own terms; show the attribution wherev
 | OpenStreetMap | always | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | © OpenStreetMap contributors |
 | Official German addresses (Esri Deutschland Open Data hub, data of the federal states) | only `GEO_PROFIL=de` | licence stated per dataset (e.g. CC BY 4.0, dl-de/by-2-0); check each | the publishing state and Esri Deutschland |
 | zHV, the German central stop register (DELFI e.V.) | only `GEO_PROFIL=de` | terms of the download at opendata-oepnv.de (CC BY) | DELFI e.V. |
+| DB-IP Lite, rough place of a visitor from the internet address | only with `GEO_IP_LOCATION` on (default in the image) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [IP Geolocation by DB-IP](https://db-ip.com) |
 
 Esri and zHV data are **not included** here and are fetched from their publishers by your own build.
 An ODbL database you publish or serve carries the ODbL share-alike duties.

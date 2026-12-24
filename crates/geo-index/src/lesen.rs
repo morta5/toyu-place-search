@@ -43,6 +43,7 @@ pub struct Index {
     pho: Map<Mmap>,
     pho_post: Mmap,
     orte: Map<Mmap>,
+    ortsliste: std::sync::OnceLock<Vec<(String, String, String)>>,
     pub(crate) ziele: Option<crate::ziele::ZielDaten>,
 }
 
@@ -116,6 +117,7 @@ impl Index {
             pho: fst_map(dir, "phonetik.fst")?,
             pho_post: mmap(dir, "phonetik.post")?,
             orte: fst_map(dir, "orte.fst")?,
+            ortsliste: Default::default(),
             ziele: if meta.format >= 4 {
                 Some(crate::ziele::ZielDaten::oeffnen(dir)?)
             } else {
@@ -327,6 +329,25 @@ impl Index {
     /// Anzahl Straßen eines Ortes (Name kompakt normalisiert), `None` wenn unbekannt.
     pub fn ort_bekannt(&self, kompakt: &str) -> Option<u64> {
         self.orte.get(kompakt)
+    }
+
+    /// Alle (Ort kompakt normalisiert, Ort, PLZ) der Straßen, sortiert; beim ersten Zugriff aufgebaut.
+    pub fn ortsliste(&self) -> &[(String, String, String)] {
+        self.ortsliste.get_or_init(|| {
+            let mut paare = std::collections::HashSet::new();
+            for id in 0..self.anzahl_strassen() {
+                let s = self.strasse(id);
+                if !s.ort.is_empty() {
+                    paare.insert((s.ort, s.plz.unwrap_or_default()));
+                }
+            }
+            let mut v: Vec<_> = paare
+                .into_iter()
+                .map(|(ort, plz)| (geo_core::normalisiere_kompakt(&ort), ort, plz))
+                .collect();
+            v.sort();
+            v
+        })
     }
 
     fn gitter_suche(grid: &Mmap, lat: f64, lon: f64, ringe: i64) -> Vec<u32> {

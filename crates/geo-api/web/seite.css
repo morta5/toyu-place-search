@@ -39,3 +39,5 @@ code{font-size:.9em;overflow-wrap:anywhere}
 .beispiele li{display:flex;gap:1rem;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--rand)}
 geo-address-search{--geo-background:var(--karte);--geo-color:var(--text);--geo-muted:var(--leise);--geo-border:var(--rand);--geo-accent:var(--marke);scroll-margin-top:.5rem}
 footer{font-size:.85rem}
+.naehe{margin:.5rem 0 0;font-size:.85rem}.naehe:empty{display:none}
+.textknopf{border:0;background:none;padding:.25rem 0;min-height:2rem;color:var(--text);font:inherit;text-decoration:underline;text-decoration-color:var(--marke);text-decoration-thickness:2px;cursor:pointer}

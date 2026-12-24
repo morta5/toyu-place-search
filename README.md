@@ -1,145 +1,101 @@
-# toyu-place-search
+# toyu place search
 
-Self-hosted search for addresses, streets, places of interest and public transport stops, built from
-[OpenStreetMap](https://www.openstreetmap.org/copyright). One Rust service with a memory-mapped index, no database.
-[Deutsche Fassung](README.de.md)
+An address search you can run on your own server. It finds streets, house numbers, places such as shops or doctors, and
+bus and train stops. While someone types, it suggests matching entries. It can also check whether an address exists and
+tell which address is at a map position.
 
-The former Python address search of this repository is kept on the branch
-[`legacy-adresssuche`](../../tree/legacy-adresssuche).
+The data comes from [OpenStreetMap](https://www.openstreetmap.org/copyright) and, for Germany, also from the official
+address lists of the federal states and the national list of public transport stops.
 
-## Quick start (any country)
+Try it: <https://geo-search.toyumobility.de> · Deutsch: [README.de.md](README.de.md)
 
-Take any extract from [download.geofabrik.de](https://download.geofabrik.de/):
+## Quick start: all of Germany
+
+You need [Docker](https://docs.docker.com/get-docker/), **8 GB of free memory** and **30 GB of free disk space**.
 
 ```sh
-curl -LO https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf
-cargo build --release
-mkdir -p index
-target/release/geo-pipeline bauen liechtenstein-latest.osm.pbf index first
-GEO_INDEX=index GEO_AUTH_MODE=aus GEO_TELEMETRIE=aus target/release/geo-dienst
-curl -G http://127.0.0.1:8001/photon/api --data-urlencode 'q=Städtle 37, Vaduz'
+docker run -d --name place-search --restart unless-stopped \
+  -p 8001:8001 -v place-search-data:/data \
+  ghcr.io/morta5/toyu-place-search
 ```
 
-`GEO_AUTH_MODE=aus` switches authentication off: for local use only.
+That is all. No settings are needed. The service now:
 
-## Run the image
+1. downloads the data for Germany (addresses, stops and places),
+2. builds its search index – **this first run takes about an hour (downloading, plus about 35 minutes of building on a 12-core PC)** and nothing answers until it is finished,
+3. starts answering on port 8001,
+4. downloads fresh data and rebuilds once a day. While it rebuilds, the old data keeps working. If a download or a build
+   fails, the old data stays and it tries again later.
 
-`ghcr.io/morta5/toyu-place-search` is public. It builds the index for what you choose, serves it and rebuilds it on a
-schedule; a new build is checked and switched atomically, and if download, build or check fail the old data stays.
+Watch the progress:
 
 ```sh
-docker run -p 8001:8001 -v geo-data:/data \
+docker logs -f place-search
+```
+
+When it is ready, open <http://localhost:8001/> in a browser, or ask directly:
+
+```sh
+curl "http://localhost:8001/autocomplete?query=Holstenstra%C3%9Fe%20Kiel"
+```
+
+The ready-made image is listed under
+[Packages](https://github.com/morta5/toyu-place-search/pkgs/container/toyu-place-search).
+
+## Another country instead
+
+Pick a file ending in `.osm.pbf` at [download.geofabrik.de](https://download.geofabrik.de/) and give its address:
+
+```sh
+docker run -d --name place-search -p 8001:8001 -v place-search-data:/data \
   -e GEO_OSM_URL=https://download.geofabrik.de/europe/austria-latest.osm.pbf \
   ghcr.io/morta5/toyu-place-search
 ```
 
-| Setting | Meaning | Default |
-|---|---|---|
-| `GEO_OSM_URL` | one extract, or a comma separated list; `url=CC:Name` fixes the country of an extract | – |
-| `GEO_PROFIL=de` | Germany with official address data and public transport stops (`GEO_BAU_JE_LAND=1`: state by state) | `osm` |
-| `GEO_UPDATE_HOURS` | age at which the data is rebuilt | `24` |
-| `GEO_RETRY_SECONDS` | wait after a failed build | `3600` |
-| `GEO_OPEN_RATE` | requests per minute and client address without a key | `1200` |
-| `GEO_TRUST_PROXY=1` | take the client address from `X-Forwarded-For` (only behind your own proxy) | off |
-| `GEO_AUTOCOMPLETE_ARTEN=street` | `/autocomplete` without `types` returns streets only, like the former service | all kinds |
+A small country needs about 1 GB of memory and disk space. More about countries: [docs/countries.md](docs/countries.md).
 
-Until the first build has finished, nothing answers. The volume `/data` holds downloads and indexes (user 10001).
+## Settings
 
-| Data | Memory needed (build and serving) | Free disk |
-|---|---|---|
-| A small country (extract below 100 MB) | 1 GB | 1 GB |
-| Germany, state by state | 8 GB | 30 GB |
-| Europe (not tried) | 50–60 GB | 150 GB |
+Set them with `-e NAME=value`. All of them are optional.
 
-## Countries
+| Name | What it does | If you leave it out | Example |
+|---|---|---|---|
+| `GEO_OSM_URL` | Which country to load: the download address of an OpenStreetMap file. Several countries: separate them with commas. | Germany | `https://download.geofabrik.de/europe/austria-latest.osm.pbf` |
+| `GEO_UPDATE_HOURS` | How old the data may get, in hours, before it is downloaded and built again. `0` means never update. | `24` | `168` (weekly) |
+| `GEO_RETRY_SECONDS` | How long to wait after a failed update before trying again. | `3600` | `600` |
+| `GEO_OPEN_RATE` | How many requests one visitor may send per minute. | `1200` | `300` |
+| `GEO_TRUST_PROXY` | Set to `1` if your own web server (for example nginx or Traefik) stands in front. The service then reads the visitor's internet address from that server. Do not set it otherwise. | off | `1` |
+| `GEO_AUTOCOMPLETE_ARTEN` | Set to `street` if suggestions should only contain streets unless the caller asks for more. | everything | `street` |
+| `GEO_IP_LOCATION` | The service can guess roughly where a visitor is from their internet address, to list nearby results first. `0` switches this off. | on | `0` |
 
-One index can hold one country, several, or a continent. Nothing about a country is configured in the code.
+The complete list is in [docs/settings.md](docs/settings.md).
 
-```sh
-# several extracts in one index; "=CC:Name" fixes the country of an extract without a complete national border
-target/release/geo-pipeline bauen liechtenstein.osm.pbf,monaco.osm.pbf=MC:Monaco,macedonia.osm.pbf index first
+## Put it on your website
+
+One line loads the search field, one line attaches it to your input:
+
+```html
+<input id="address">
+<script src="https://YOUR-SERVER/static/address-autocomplete.js"></script>
+<script>
+  new AddressAutocomplete({ input: "#address", apiUrl: "https://YOUR-SERVER", onComplete: (address) => console.log(address) });
+</script>
 ```
 
-- **Country** of every record comes from the national boundaries in the data. Results carry `country_code` (Photon:
-  `countrycode`, `country`); `countrycode=at` restricts `/autocomplete` and `/photon/api`. Without a boundary the fields are
-  left out; set `GEO_STAAT=MC:Monaco` or give the country per extract as above.
-- **Postcode formats** are learned from the data per country (`9999`, `99999`, `9999 AA`, `999 99`, ...).
-- **Cities** come from municipal boundaries, otherwise from the nearest `place` node. Cities and towns are also found under
-  their `name:<language>` names, villages under `name:en` and `int_name`.
-- **Scripts:** any script can be searched; accents on Latin and Greek letters are optional. Street names written in two
-  scripts ("中文 Português") are found by either part. Common English, French, Spanish and Cyrillic street abbreviations
-  are expanded.
+It also works with separate fields for street, house number, postcode and town, and as a web component. All options:
+[js/README.md](js/README.md).
 
-Do not combine overlapping extracts: they produce duplicates.
+## More
 
-Known limits:
+- [docs/api.md](docs/api.md): the requests the service answers, including the ones compatible with Photon and Nominatim
+- [docs/countries.md](docs/countries.md): several countries, size and speed, known limits
+- [docs/development.md](docs/development.md): build from source and run the tests
 
-- Writing systems without spaces are matched by prefix and fuzzy match only, not by any substring.
-- Addresses need `addr:street`; block addressing (Japan) is left out.
-- The city typed after a street must be written like in the data: the other-language names find the city itself, not
-  streets in it.
-- Sound-alike matching and category words ("Bahnhof") are German. Results are not translated.
-- The routing endpoints are an optional front for [Valhalla](https://github.com/valhalla/valhalla); routing and traffic
-  endpoints currently accept coordinates in Germany only.
+The former Python address search that lived here is kept on the branch
+[legacy-adresssuche](../../tree/legacy-adresssuche).
 
-## Size
+## Licence and data credits
 
-Serving maps the index from disk, so it needs little memory of its own. Building keeps the whole data set in memory.
-
-| Data | `.osm.pbf` | Index | Peak memory of the build | Build time (12 cores) |
-|---|---|---|---|---|
-| Liechtenstein, Monaco, Macau, North Macedonia (measured) | 37 MB | 12 MB | 60 MB | 5 s |
-| Germany, state by state, with official addresses (measured) | 4.9 GB | 2.2 GB | 6.5 GB | 34 min |
-| Europe (extrapolated) | 36 GB | 10–16 GB | 35–50 GB | 3–5 h |
-| Planet (extrapolated) | 96 GB | 25–45 GB | 90–140 GB | 9–15 h |
-
-The extrapolations are linear from Germany and were not tried. **A planet does not fit into one index:** references to
-names are 32 bit (4 GiB of text; Germany uses 0.27 GB), and the build stops with an error beyond that. Run one instance
-per continent, or a smaller selection of countries.
-
-## Germany
-
-`GEO_PROFIL=de geo-pipeline lauf` adds official address data and stops and builds state by state. These sources are **not**
-part of this repository; see [ATTRIBUTION.md](ATTRIBUTION.md) for their terms. Building Germany needs about 7 GB of memory.
-
-## Daily updates
-
-`geo-pipeline lauf` (environment: `GEO_ROOT`, `GEO_OSM_URL`; several countries: `GEO_PROFIL=osm` and a comma separated list
-`url,url=MC:Monaco`) downloads, builds, checks the new index against the active one,
-switches atomically and tells the service to reload (`GEO_RELOAD_URL`). A rejected build leaves the old index in place.
-Schedule it with cron, systemd or a Kubernetes CronJob. `geo-pipeline wache-dienst` alerts when a service serves old data.
-
-## Start page
-
-Browsers opening `/` (German) or `/en` get a page to try address search, address validation and reverse geocoding, with the
-JavaScript library served from `/web/`. It carries the branding, imprint and privacy text of the toyu instance: change
-`crates/geo-api/web/` if you run your own. Its privacy text assumes that your front server does not log query strings.
-
-**The toyu name and logo** (`crates/geo-api/web/logo*.png`, `favicon*.png`) are not covered by the code licence. They are
-trademarks of toyu connected GbR: replace them in your own installation.
-
-## API
-
-| Path | Contract |
-|---|---|
-| `/autocomplete`, `/validate`, `/validate_voice`, `/reverse` | address search |
-| `/house_numbers?street_id=&street=` | all house numbers of a street found by `/autocomplete` |
-| `/static/address-autocomplete.js`, `/static/examples/` | the former library and its examples |
-| `/photon/api`, `/photon/reverse` | compatible with Photon (GeoJSON) |
-| `/nominatim/search` | compatible with Nominatim (basic form) |
-| `/route`, `/gh/route` | routing through Valhalla (`GEO_VALHALLA_URL`) |
-| `/health`, `/health/ready`, `/metrics` | operations |
-
-API keys: `GEO_KEY_PEPPER=... geo-dienst key-erzeugen <name> <tenant> geocode:read [origin]` and `GEO_KEYS_FILE`.
-A browser component and typed client are in [js/](js/README.md).
-
-Code comments, messages and the names of commands are German.
-
-## Tests
-
-`cargo test --workspace` and `cd js && npm install && npm test`. Both run without network access to map data.
-
-## Licence
-
-[GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy. The licence does not cover the toyu name and logo, see
-"Start page".
+Program code: [GNU AGPL-3.0](license.txt), Copyright (c) 2025 Farshid Hakimy. The toyu name and logo are trademarks of
+toyu connected GbR and are not covered by that licence. The data has its own terms, and you have to name its sources
+where you show results: see [ATTRIBUTION.md](ATTRIBUTION.md).

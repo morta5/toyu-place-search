@@ -9,6 +9,7 @@ mod kompat_photon;
 mod params;
 mod route;
 mod schutz;
+mod standort;
 mod suche_json;
 mod telemetrie;
 mod verkehr_api;
@@ -62,6 +63,7 @@ pub struct AppState {
     pub(crate) routing: Option<geo_routing::Valhalla>,
     /// alter Rechnername -> neue Adresse (ohne Schrägstrich am Ende)
     pub(crate) umleitung: Option<(String, String)>,
+    pub(crate) ip_datenbank: Option<standort::IpDatenbank>,
     pub(crate) verkehr: geo_verkehr::Verkehr,
     pub(crate) jwt_schluessel: Option<Vec<u8>>,
     pub(crate) start: Instant,
@@ -85,6 +87,7 @@ impl AppState {
             standard_arten: geo_suche::ART_ALLE,
             routing: None,
             umleitung: None,
+            ip_datenbank: None,
             verkehr: geo_verkehr::Verkehr::default(),
             jwt_schluessel: None,
             start: Instant::now(),
@@ -159,6 +162,13 @@ impl AppState {
     }
 
     /// `X-Forwarded-For` nur auswerten, wenn der Dienst hinter einem vertrauenswürdigen Proxy läuft.
+    /// Ungefährer Standort für `/locate` aus einer MMDB-Datei (DB-IP Lite, GeoLite2).
+    pub fn mit_ip_datenbank(mut self: Arc<Self>, datei: std::path::PathBuf) -> Arc<Self> {
+        Arc::get_mut(&mut self).expect("vor dem Start noch allein").ip_datenbank =
+            Some(standort::IpDatenbank::neu(datei));
+        self
+    }
+
     pub fn mit_proxy(mut self: Arc<Self>, vertraut: bool) -> Arc<Self> {
         Arc::get_mut(&mut self)
             .expect("vor dem Start noch allein")
@@ -204,6 +214,8 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/validate", get(kompat_adresssuche::validate))
         .route("/validate_voice", get(kompat_adresssuche::validate_voice))
         .route("/reverse", get(kompat_adresssuche::reverse))
+        .route("/locate", get(standort::standort))
+        .route("/places", get(kompat_adresssuche::orte))
         .route("/house_numbers", get(kompat_adresssuche::hausnummern))
         .route("/photon/api", get(kompat_photon::suche))
         .route("/photon/api/", get(kompat_photon::suche))

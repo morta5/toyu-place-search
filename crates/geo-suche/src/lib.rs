@@ -4,6 +4,7 @@
 mod anschrift;
 mod autocomplete;
 mod einheitlich;
+mod orte;
 mod reverse;
 mod validieren;
 mod ziele;
@@ -11,6 +12,7 @@ mod ziele;
 pub use anschrift::{parse_anschrift, parse_anschrift_mit, Anschrift};
 pub use autocomplete::{autocomplete, AutoAnfrage, StrassenTreffer};
 pub use einheitlich::{suche, Fund, Gegenstand, SuchAnfrage, ART_ADRESSE, ART_ALLE, ART_HALT, ART_POI, ART_STRASSE};
+pub use orte::orte;
 pub use reverse::reverse;
 pub use validieren::{validate, validate_voice, Validierung};
 pub use ziele::{suche_ziele, ZielTreffer};

@@ -1,6 +1,7 @@
 /** `<geo-address-search>`: accessible combobox (WAI-ARIA pattern) on top of `GeoClient`. Fires `geo-select`. */
 import { GeoClient, formatSuggestion } from "./client.js";
-import { ICONS } from "./icons.js";
+import { biasSources, findPosition } from "./position.js";
+import { CATEGORY_ICON, NUMBER, attribution, el, marked, place, svg } from "./view.js";
 const TEXT = {
     de: {
         none: "Keine Treffer", down: "Adresssuche nicht erreichbar", retry: "Erneut versuchen", loading: "Suche …",
@@ -21,8 +22,6 @@ const TEXT = {
 };
 /** Postcode and city stay on one line. */
 const keep = (detail) => detail.replace(/(\d{4,6}) /g, "$1\u00a0");
-/** What a house number may look like while it is typed: `12`, `12a`, `12 a`, `12-14`, `12/1`. */
-const NUMBER = /^\d{0,5}\s?[a-zA-Z]?(\s?[-/]\s?\d{0,5}[a-zA-Z]?)?$/;
 const STYLE = `
 :host{display:block;position:relative;font:inherit;text-align:start;
   --_bg:var(--geo-background,Canvas);--_fg:var(--geo-color,CanvasText);--_accent:var(--geo-accent,#D17F7F);
@@ -67,68 +66,11 @@ li:hover,li[aria-selected="true"]{background:var(--_hover);color:var(--_hfg)}
 .pill{border:1px solid var(--_accent);border-radius:2rem;padding:.2rem .6rem;color:var(--_fg)}
 .message{padding:.8rem .9rem;color:var(--_muted)}
 .message button{text-decoration:underline;color:var(--_fg);min-height:2.5rem;padding:0 .5rem}
+.address-autocomplete-attribution{padding:.4rem .75rem;border-top:1px solid var(--_line);font-size:.7em;line-height:1.6;color:var(--_muted)}
+.address-autocomplete-attribution a{color:inherit;text-decoration:none}
+.address-autocomplete-attribution img{vertical-align:text-bottom}
 .status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
-function svg(name) {
-    const ns = "http://www.w3.org/2000/svg";
-    const element = document.createElementNS(ns, "svg");
-    element.setAttribute("viewBox", "0 -960 960 960");
-    element.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", ICONS[name]);
-    element.append(path);
-    return element;
-}
-function el(tag, className, ...children) {
-    const e = document.createElement(tag);
-    if (className)
-        e.className = className;
-    e.append(...children);
-    return e;
-}
-/** `text` with every typed word marked where a word of the text starts with it. Text stays text, never HTML. */
-function marked(text, query) {
-    const words = query.toLowerCase().split(/[\s,]+/).filter(Boolean);
-    const lower = text.toLowerCase();
-    const out = [];
-    let done = 0;
-    for (let i = 0; i < text.length; i++) {
-        if (i < done || (i > 0 && /[\p{L}\p{N}]/u.test(text[i - 1])))
-            continue;
-        const length = Math.max(0, ...words.filter((w) => lower.startsWith(w, i)).map((w) => w.length));
-        if (!length)
-            continue;
-        if (i > done)
-            out.push(text.slice(done, i));
-        out.push(el("mark", "", text.slice(i, i + length)));
-        done = i + length;
-    }
-    if (done < text.length)
-        out.push(text.slice(done));
-    return out;
-}
-const CATEGORY_ICON = {
-    essen_trinken: "restaurant", einkaufen: "shopping_basket", unterkunft: "luggage", verkehr: "directions_bus",
-};
-/** The known number, or the typed one at the position of the nearest known number (same side of the street first). */
-function place(typed, numbers, street) {
-    const plain = (n) => n.replace(/\s+/g, "").toLowerCase();
-    const known = numbers.find((n) => plain(n.house_number) === plain(typed));
-    if (known)
-        return known;
-    const wanted = parseInt(typed, 10);
-    let near;
-    let best = Infinity;
-    for (const n of numbers) {
-        const distance = Math.abs(parseInt(n.house_number, 10) - wanted);
-        // every number of the other side ranks behind every number of this side
-        const rank = (distance % 2) * 1e6 + distance;
-        if (rank < best)
-            [best, near] = [rank, n];
-    }
-    const { latitude, longitude, postal_code } = near ?? street;
-    return { house_number: typed, latitude, longitude, postal_code, approximate: true };
-}
 let counter = 0;
 export function createElementClass() {
     return class GeoAddressSearch extends HTMLElement {
@@ -146,6 +88,7 @@ export function createElementClass() {
         /** Set while the house number of a chosen street is asked for. */
         street;
         numbers;
+        position;
         outside = (e) => {
             if (!e.composedPath().includes(this))
                 this.hide();
@@ -192,7 +135,7 @@ export function createElementClass() {
             this.list.setAttribute("role", "listbox");
             this.list.setAttribute("aria-label", label.textContent);
             this.message = el("div", "message");
-            this.panel = el("div", "panel", this.list, this.message);
+            this.panel = el("div", "panel", this.list, this.message, attribution("auto"));
             this.panel.setAttribute("part", "panel");
             this.panel.hidden = true;
             this.status = el("div", "status");
@@ -296,16 +239,31 @@ export function createElementClass() {
                 this.dispatchEvent(new CustomEvent("geo-error", { detail: error, bubbles: true, composed: true }));
             }
         }
-        search(query) {
+        /** Fixed position from `lat`/`lon`, otherwise what the `bias` attribute allows. */
+        async near() {
             const lat = this.number("lat", NaN);
             const lon = this.number("lon", NaN);
+            if (!Number.isNaN(lat) && !Number.isNaN(lon))
+                return { lat, lon };
+            this.position ??= findPosition({
+                apiUrl: this.getAttribute("api-url") ?? "",
+                ...biasSources(this.getAttribute("bias")),
+                lang: this.getAttribute("lang") || document.documentElement.lang,
+            });
+            return (await this.position) ?? undefined;
+        }
+        /** Looks up the position again, e.g. after the visitor allowed GPS or changed `bias`. */
+        refreshPosition() {
+            this.position = undefined;
+        }
+        search(query) {
             if (!this.rows.length) {
                 this.note(this.text.loading);
                 this.open();
             }
-            return this.load((client, signal) => client.autocomplete(query, {
+            return this.load(async (client, signal) => client.autocomplete(query, {
                 city: this.getAttribute("city") ?? undefined,
-                near: Number.isNaN(lat) || Number.isNaN(lon) ? undefined : { lat, lon },
+                near: await this.near(),
                 limit: this.number("limit", 10),
                 types: (this.getAttribute("types") ?? "street,address,poi,stop").split(","),
                 countryCode: this.getAttribute("countrycode") ?? undefined,

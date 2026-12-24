@@ -119,3 +119,50 @@ async fn nur_browser_werden_unter_dem_alten_namen_umgeleitet() {
     assert_eq!(vorab.status(), 204);
     assert_eq!(vorab.headers()["access-control-allow-headers"], "x-requested-with");
 }
+
+#[tokio::test]
+async fn orte_und_postleitzahlen_fuer_einzelne_formularfelder() {
+    let app = testapp();
+    // Orte nach Namensanfang, je Ort und PLZ eine Zeile
+    let (s, _, orte) = anfrage(&app, "GET", "/places?query=a", None, None).await;
+    assert_eq!(s, 200);
+    let (_, _, strassen) = anfrage(&app, "GET", "/autocomplete?query=Bahnhofstr", None, None).await;
+    let (stadt, plz) = (
+        strassen[0]["city"].as_str().unwrap(),
+        strassen[0]["postal_code"].as_str().unwrap(),
+    );
+    let kodiert = |t: &str| t.replace(' ', "%20");
+    let (_, _, nach_name) = anfrage(
+        &app,
+        "GET",
+        &format!("/places?query={}", kodiert(&stadt.chars().take(3).collect::<String>())),
+        None,
+        None,
+    )
+    .await;
+    let (_, _, nach_plz) = anfrage(&app, "GET", &format!("/places?query={}", &plz[..3]), None, None).await;
+    for liste in [&nach_name, &nach_plz] {
+        assert!(
+            liste
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["city"] == stadt && o["postal_code"] == plz),
+            "{stadt} {plz} fehlt: {liste}"
+        );
+    }
+    assert!(orte.is_array());
+    // die PLZ grenzt die Straßensuche ein
+    let (_, _, passend) = anfrage(
+        &app,
+        "GET",
+        &format!("/autocomplete?query=Bahnhofstr&postcode={plz}"),
+        None,
+        None,
+    )
+    .await;
+    assert!(
+        passend.as_array().unwrap().iter().all(|t| t["postal_code"] == plz),
+        "{passend}"
+    );
+}

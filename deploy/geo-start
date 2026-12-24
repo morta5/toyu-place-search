@@ -9,16 +9,40 @@ export GEO_BIND="${GEO_BIND:-0.0.0.0:8001}"
 export GEO_TELEMETRIE="${GEO_TELEMETRIE:-aus}"
 export TMPDIR="${TMPDIR:-$GEO_ROOT/tmp}"
 
-if [ -z "${GEO_OSM_URL:-}${GEO_OSM_DATEI:-}" ] && [ "${GEO_PROFIL:-}" != de ]; then
-  # nothing to import was chosen: serve an index that is provided from outside
-  [ -f "$GEO_INDEX/meta.json" ] && exec geo-dienst
-  echo "Choose what to import: GEO_OSM_URL=<extract url>[,<url>=CC:Name] or GEO_PROFIL=de" >&2
-  exit 2
+hours="${GEO_UPDATE_HOURS:-24}"
+retry="${GEO_RETRY_SECONDS:-3600}"
+
+# GEO_UPDATE_HOURS=0: build nothing, serve the index that is already there.
+if [ "$hours" = 0 ]; then
+  exec geo-dienst
+fi
+# Nothing chosen: Germany with official addresses, public transport stops and places of interest, built state by state.
+if [ -z "${GEO_OSM_URL:-}${GEO_OSM_DATEI:-}" ] && [ -z "${GEO_PROFIL:-}" ]; then
+  export GEO_PROFIL=de GEO_BAU_JE_LAND="${GEO_BAU_JE_LAND:-1}"
 fi
 
 mkdir -p "$GEO_ROOT" "$TMPDIR"
-hours="${GEO_UPDATE_HOURS:-24}"
-retry="${GEO_RETRY_SECONDS:-3600}"
+# Rough location of visitors from their IP address (/locate): the free DB-IP Lite database, new every month.
+# GEO_IP_LOCATION=0 switches it off.
+fetch_ip_database() {
+  file="$GEO_ROOT/ip/dbip-city-lite.mmdb"
+  stamp="$(date +%Y-%m)"
+  [ -f "$file" ] && [ "$(cat "$file.month" 2>/dev/null)" = "$stamp" ] && return 0
+  if curl -fsSL "${GEO_IP_DB_URL:-https://download.db-ip.com/free/dbip-city-lite-$stamp.mmdb.gz}" -o "$file.gz" &&
+    gunzip -c "$file.gz" > "$file.new"; then
+    mv "$file.new" "$file"
+    echo "$stamp" > "$file.month"
+  else
+    echo "IP location database not downloaded; the previous one (if any) stays" >&2
+  fi
+  rm -f "$file.gz" "$file.new"
+}
+if [ "${GEO_IP_LOCATION:-1}" != 0 ] && [ -z "${GEO_IP_DB:-}" ]; then
+  mkdir -p "$GEO_ROOT/ip"
+  export GEO_IP_DB="$GEO_ROOT/ip/dbip-city-lite.mmdb"
+  ip_location=1
+  fetch_ip_database
+fi
 
 # The builder tells the service to reload over /admin/reload, which needs a key: make one for this container start.
 if [ -z "${GEO_ADMIN_KEY:-}${GEO_KEYS_FILE:-}" ]; then
@@ -37,6 +61,7 @@ done
 
 (
   while :; do
+    [ -z "${ip_location:-}" ] || fetch_ip_database
     age=$(( $(date +%s) - $(stat -c %Y "$GEO_INDEX/meta.json") ))
     wait=$(( hours * 3600 - age ))
     [ "$wait" -le 0 ] || { sleep "$wait"; continue; }
