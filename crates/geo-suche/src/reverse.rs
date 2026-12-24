@@ -9,6 +9,8 @@ const AM_HAUS_KM: f64 = 0.015;
 const AN_DER_STRASSE_KM: f64 = 0.05;
 /// So nah gilt der Punkt als auf der Straße; weiter weg ist die nächste Hausnummer die bessere Auskunft.
 const AUF_DER_STRASSE_KM: f64 = 0.025;
+/// Ab diesem Abstand ist das Haus nur noch die Auskunft, wenn keine andere Straße näher liegt.
+const HAUS_FERN_KM: f64 = 0.04;
 const STUFEN_KM: [f64; 3] = [0.1, 1.0, 5.0];
 
 fn ringe(km: f64) -> i64 {
@@ -34,8 +36,9 @@ pub fn reverse(idx: &Index, lat: f64, lon: f64, max_km: Option<f64>) -> Validier
         .collect();
     naechste.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.id.cmp(&y.1.id)));
 
-    // Liegt der Punkt auf einer anderen Straße als der nächsten Hausnummer (und nicht am Haus selbst), gehört er zu dieser
-    // Straße: sonst bekäme jede Straße ohne Hausnummern die Anschrift der Nachbarstraße.
+    // Liegt der Punkt auf einer anderen Straße als der nächsten Hausnummer (und nicht am Haus selbst), oder ist das Haus weiter
+    // weg und eine andere Straße näher, gehört er zu dieser Straße: sonst bekäme jede Straße ohne Hausnummern die Anschrift
+    // der Nachbarstraße.
     let strasse = segment(idx, lat, lon, STUFEN_KM[0].min(grenze));
     let mut nah = naechste.first();
     if let (Some((da, a)), Some(seg)) = (nah, &strasse) {
@@ -44,7 +47,8 @@ pub fn reverse(idx: &Index, lat: f64, lon: f64, max_km: Option<f64>) -> Validier
             let t = idx.strasse(seg.strasse);
             s.name == t.name && s.ort == t.ort
         };
-        if *da > AM_HAUS_KM && seg.km <= AUF_DER_STRASSE_KM && seg.km < *da && !auf_der_strasse(a) {
+        let naeher = seg.km < *da && (seg.km <= AUF_DER_STRASSE_KM || *da > HAUS_FERN_KM);
+        if *da > AM_HAUS_KM && naeher && !auf_der_strasse(a) {
             nah = naechste
                 .iter()
                 .find(|(d, a)| *d <= AN_DER_STRASSE_KM && auf_der_strasse(a));

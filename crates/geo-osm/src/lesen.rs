@@ -162,7 +162,16 @@ fn strassenweg<'a>(tags: &[(&'a str, &'a str)]) -> Option<(&'a str, &'a str)> {
     if KEIN_STRASSENTYP.contains(&h) {
         return None;
     }
-    Some((tag(tags, "name")?, h))
+    // Autobahnen und Landstraßen haben oft keinen Namen, nur eine Nummer (`ref`, bei mehreren zählt die erste). Auf der Autobahn
+    // ist die Nummer die Auskunft, sonst geht der Name vor (Anschriften an Bundesstraßen führen den Namen).
+    let name = tag(tags, "name");
+    let nummer = tag(tags, "ref").and_then(|r| r.split(';').map(str::trim).find(|r| !r.is_empty()));
+    let name = match h {
+        "motorway" => nummer.or(name),
+        "trunk" | "primary" | "secondary" | "tertiary" | "unclassified" => name.or(nummer),
+        _ => name,
+    };
+    Some((name?, h))
 }
 
 fn adresse_tags<'a>(tags: &[(&'a str, &'a str)]) -> Option<(&'a str, &'a str)> {
@@ -713,6 +722,17 @@ mod tests {
         assert!(strassenweg(&[("highway", "residential")]).is_none());
         assert!(strassenweg(&[("highway", "construction"), ("name", "A")]).is_none());
         assert!(strassenweg(&[("name", "A")]).is_none());
+        let n = |t: &[(&'static str, &'static str)]| strassenweg(t).map(|s| s.0);
+        assert_eq!(
+            n(&[("highway", "motorway"), ("name", "Nordring"), ("ref", "A 7")]),
+            Some("A 7")
+        );
+        assert_eq!(n(&[("highway", "trunk"), ("ref", " B 205 ;B 4")]), Some("B 205"));
+        assert_eq!(
+            n(&[("highway", "primary"), ("name", "Kieler Straße"), ("ref", "B 4")]),
+            Some("Kieler Straße")
+        );
+        assert_eq!(n(&[("highway", "footway"), ("ref", "7")]), None);
     }
 
     #[test]

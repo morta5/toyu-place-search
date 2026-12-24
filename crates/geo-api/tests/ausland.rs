@@ -47,8 +47,10 @@ impl Welt {
     fn strasse(&mut self, lat: f64, lon: f64, t: &[(&str, &str)]) {
         let a = self.knoten(lat, lon, &[]);
         let z = self.knoten(lat, lon + 0.001, &[]);
-        let mut tags = vec![("highway", "residential")];
-        tags.extend_from_slice(t);
+        let mut tags = t.to_vec();
+        if !tags.iter().any(|(k, _)| *k == "highway") {
+            tags.push(("highway", "residential"));
+        }
         self.b.weg(1000 + a, &[a, z], &tags);
     }
 
@@ -682,5 +684,74 @@ async fn fehlende_hausnummer_findet_die_naechste() {
                 "{vorhanden:?} {gesucht}: {v}"
             );
         }
+    }
+}
+
+/// Autobahnen und Landstraßen haben oft nur eine Nummer (`ref`), keinen Namen: die Antwort ist diese Straße, nie die Anschrift nebenan.
+#[tokio::test]
+async fn reverse_auf_autobahn_und_landstrasse_nennt_die_strassennummer() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(54.0705, 9.981, &[("place", "town"), ("name", "Neumünster")]);
+    w.strasse(
+        54.0700,
+        9.9800,
+        &[("highway", "motorway"), ("ref", "A 7"), ("addr:city", "Neumünster")],
+    );
+    w.strasse(
+        54.0720,
+        9.9800,
+        &[
+            ("highway", "secondary"),
+            ("ref", "L 328;L 1"),
+            ("addr:city", "Neumünster"),
+        ],
+    );
+    w.strasse(
+        54.0740,
+        9.9800,
+        &[
+            ("highway", "primary"),
+            ("ref", "B 4"),
+            ("name", "Kieler Straße"),
+            ("addr:city", "Neumünster"),
+        ],
+    );
+    // Häuser an anderen Straßen: 90 m neben der Autobahn, 70 m neben der Landstraße
+    for (lat, strasse) in [(54.0708, "Waldweg"), (54.07265, "Gartenweg")] {
+        w.knoten(
+            lat,
+            9.9805,
+            &[
+                ("addr:street", strasse),
+                ("addr:housenumber", "2"),
+                ("addr:city", "Neumünster"),
+            ],
+        );
+    }
+    let app = w.app();
+    // auf der Straße und 40 m daneben
+    for (lat, soll) in [
+        (54.07001, "A 7"),
+        (54.07036, "A 7"),
+        (54.07201, "L 328"),
+        (54.07401, "Kieler Straße"),
+    ] {
+        let (_, _, v) = anfrage(
+            &app,
+            "GET",
+            &format!("/reverse?latitude={lat}&longitude=9.9805"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(
+            (
+                v["street_name"].as_str(),
+                v["house_number"].as_str(),
+                v["city"].as_str()
+            ),
+            (Some(soll), None, Some("Neumünster")),
+            "{lat} {v}"
+        );
     }
 }
