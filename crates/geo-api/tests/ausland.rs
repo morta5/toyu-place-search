@@ -755,3 +755,110 @@ async fn reverse_auf_autobahn_und_landstrasse_nennt_die_strassennummer() {
         );
     }
 }
+
+/// Wer „Frankfurt“ schreibt, meint auch „Frankfurt am Main“: die genau geschriebene Straße dort geht vor einer ähnlich klingenden
+/// in einer Stadt, die nur „Frankfurt“ heißt.
+#[tokio::test]
+async fn ortsname_ohne_zusatz_findet_die_strasse_in_der_stadt_mit_zusatz() {
+    let mut w = Welt::staat("DE", "Deutschland", 52.0, 10.0);
+    for (lat, ort, strasse) in [(51.7, "Frankfurt am Main", "Zeil"), (52.3, "Frankfurt", "Zeisigweg")] {
+        w.knoten(lat, 10.0, &[("place", "city"), ("name", ort)]);
+        w.strasse(lat, 10.001, &[("name", strasse), ("addr:city", ort)]);
+        w.knoten(
+            lat + 0.0001,
+            10.0012,
+            &[
+                ("addr:street", strasse),
+                ("addr:housenumber", "100"),
+                ("addr:city", ort),
+            ],
+        );
+    }
+    let app = w.app();
+    for q in ["Zeil 100 Frankfurt", "Zeil Frankfurt"] {
+        let p = erster(&app, q).await;
+        assert_eq!(p["city"], "Frankfurt am Main", "{q}: {p}");
+    }
+}
+
+/// Ein Flughafen heißt in OSM oft anders, als man ihn nennt („Hamburg Airport“): „Flughafen Hamburg“ meint ihn trotzdem.
+#[tokio::test]
+async fn flughafen_mit_ort_meint_den_flughafen() {
+    let mut w = Welt::staat("DE", "Deutschland", 52.0, 10.0);
+    w.knoten(52.0, 10.0, &[("place", "city"), ("name", "Hamburg")]);
+    w.strasse(52.01, 10.0, &[("name", "Flughafenblick"), ("addr:city", "Hamburg")]);
+    w.knoten(
+        52.02,
+        10.0,
+        &[
+            ("office", "company"),
+            ("name", "Flughafen Hamburg GmbH"),
+            ("addr:city", "Hamburg"),
+        ],
+    );
+    w.knoten(
+        52.03,
+        10.0,
+        &[
+            ("aeroway", "aerodrome"),
+            ("name", "Hamburg Airport Helmut Schmidt"),
+            ("addr:city", "Hamburg"),
+        ],
+    );
+    let app = w.app();
+    for q in ["Flughafen Hamburg", "Hamburg Flughafen"] {
+        let p = erster(&app, q).await;
+        assert_eq!(p["name"], "Hamburg Airport Helmut Schmidt", "{q}: {p}");
+    }
+}
+
+/// Der genannte Ort zählt auch dann, wenn rund um den Standort schon mehr Kandidaten liegen, als bewertet werden.
+#[tokio::test]
+async fn genannter_ort_weit_weg_trotz_standort_und_vieler_naher_kandidaten() {
+    let mut w = Welt::staat("DE", "Deutschland", 52.0, 10.0);
+    w.knoten(51.6, 10.0, &[("place", "city"), ("name", "Hamburg")]);
+    w.strasse(51.61, 10.0, &[("name", "Am Bahnhof"), ("addr:city", "Hamburg")]);
+    w.knoten(
+        51.6,
+        10.001,
+        &[("amenity", "taxi"), ("name", "Hauptbahnhof"), ("addr:city", "Hamburg")],
+    );
+    for i in 0..1600 {
+        w.knoten(
+            52.4 + f64::from(i) * 0.00001,
+            10.0,
+            &[
+                ("shop", "kiosk"),
+                ("name", &format!("Hauptbahnhof Kiosk {i}")),
+                ("addr:city", "Neustadt"),
+            ],
+        );
+    }
+    // und der Ortsname kommt noch öfter vor: er taugt nicht als Quelle der Kandidaten
+    for i in 0..1700 {
+        w.knoten(
+            52.3 + f64::from(i) * 0.00001,
+            10.0,
+            &[
+                ("shop", "kiosk"),
+                ("name", &format!("Hamburg Imbiss {i}")),
+                ("addr:city", "Neustadt"),
+            ],
+        );
+    }
+    let app = w.app();
+    let (_, _, v) = anfrage(
+        &app,
+        "GET",
+        "/api/?q=Hauptbahnhof%20Hamburg&lat=52.4&lon=10.0",
+        None,
+        None,
+    )
+    .await;
+    let p = &v["features"][0]["properties"];
+    assert_eq!(
+        (p["name"].as_str(), p["city"].as_str()),
+        (Some("Hauptbahnhof"), Some("Hamburg")),
+        "{v}"
+    );
+}

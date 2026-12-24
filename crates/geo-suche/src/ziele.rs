@@ -65,6 +65,25 @@ pub(crate) fn ziel_rang(score: f64, z: &ZielRef, abstand_km: Option<f64>) -> f64
     score * gewicht * kette * naehe(abstand)
 }
 
+const FLUGHAFEN: [&str; 2] = ["flughafen", "airport"];
+
+/// Mitte einer Stadt, die die Eingabe nennt (ein bis drei Wörter): die bedeutendste Ortschaft genau dieses Namens.
+fn genannte_stadt(idx: &Index, tokens: &[String]) -> Option<(f64, f64)> {
+    let mut beste: Option<(f64, (f64, f64))> = None;
+    for n in 1..=3.min(tokens.len().saturating_sub(1)) {
+        for w in tokens.windows(n) {
+            for id in idx.ziele_praefix(&format!("={}", w.concat()), MAX_SCHLUESSEL) {
+                let z = idx.ziel(id);
+                let gewicht = geo_core::ort_gewicht(&z.unterart).filter(|g| *g >= 1.2);
+                if let Some(g) = gewicht.filter(|g| beste.is_none_or(|(b, _)| *g > b)) {
+                    beste = Some((g, (z.lat, z.lon)));
+                }
+            }
+        }
+    }
+    beste.map(|(_, mitte)| mitte)
+}
+
 /// Passt das Eingabewort `t` auf das Wort `w`? Wortanfang; ein Zahlwort (Hausnummer) aber nur ganz oder mit Buchstabenzusatz ("10" trifft
 /// "10" und "10a", nicht "100").
 fn wort_passt(w: &str, t: &str) -> bool {
@@ -87,6 +106,20 @@ pub(crate) fn bewerte(z: &ZielRef, tokens: &[String]) -> Option<f64> {
     let (nc, mc) = (name_w.concat(), marke_w.concat());
     let anteil = |q: usize, g: &str| (q as f64 / g.chars().count().max(1) as f64).min(1.0);
     let ql = qc.chars().count();
+
+    // Flughäfen heißen in OSM oft englisch ("Hamburg Airport"): "Flughafen Hamburg" meint ihn trotzdem
+    if z.unterart == "aerodrome" {
+        let rest: Vec<&String> = tokens.iter().filter(|t| !FLUGHAFEN.contains(&t.as_str())).collect();
+        let lage = kontext_von(z).0;
+        if !rest.is_empty()
+            && rest.len() < tokens.len()
+            && rest
+                .iter()
+                .all(|t| name_w.iter().chain(lage.iter()).any(|w| wort_passt(w, t)))
+        {
+            return Some(1.0);
+        }
+    }
 
     let mut werte: Vec<f64> = Vec::new();
     if nc == qc {
@@ -427,10 +460,19 @@ pub(crate) fn suche_ziele_mit(
         &|z| bewerte(z, &tokens),
         &mut punkte,
     );
-    let fassungen = varianten(&tokens);
+    let mut fassungen = varianten(&tokens);
+    if let Some(i) = tokens.iter().position(|t| t == "flughafen") {
+        let mut w = tokens.clone();
+        w[i] = "airport".into();
+        fassungen.push(w);
+    }
+    // Nennt die Eingabe eine Stadt, zählen auch die Kandidaten um diese Stadt: sonst begrenzte die Kartenmitte sie auf ihre Umgebung
+    let stadtmitte = lage.and_then(|_| genannte_stadt(idx, &tokens));
     for fassung in &fassungen {
-        if let Some(ids) = kandidaten(idx, fassung, lage, max_kandidaten) {
-            vermerke(ids, &|z| bewerte(z, fassung), &mut punkte);
+        for mitte in std::iter::once(lage).chain(stadtmitte.map(Some)) {
+            if let Some(ids) = kandidaten(idx, fassung, mitte, max_kandidaten) {
+                vermerke(ids, &|z| bewerte(z, fassung), &mut punkte);
+            }
         }
     }
     // Rückfall nur, wenn es gar keinen Treffer gibt (auch keinen über Ort, Straße oder Art) und die Eingabe keine Hausnummer enthält

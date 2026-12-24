@@ -23,7 +23,18 @@ use geo_index::{Index, StrasseRef};
 /// Städtevergleich: kompakt normalisiert; "Henstedt Ulzburg" = "Henstedt-Ulzburg", "Test-stadt" = "Teststadt".
 pub(crate) fn stadt_passt(s: &StrasseRef, gesucht_kompakt: &str) -> bool {
     let ort = normalisiere_kompakt(&s.ort);
-    ort == gesucht_kompakt || ort.strip_prefix("kreis").is_some_and(|r| r == gesucht_kompakt)
+    ort == gesucht_kompakt
+        || ort.strip_prefix("kreis").is_some_and(|r| r == gesucht_kompakt)
+        || ohne_zusatz(&s.ort).is_some_and(|k| normalisiere_kompakt(k) == gesucht_kompakt)
+}
+
+/// „Frankfurt am Main“, „Halle (Saale)“, „Freiburg im Breisgau“: der Name ohne den unterscheidenden Zusatz, so wie man ihn sagt.
+fn ohne_zusatz(ort: &str) -> Option<&str> {
+    [" (", " am ", " an ", " a. ", " im ", " in ", " ob ", " vor ", " bei "]
+        .iter()
+        .filter_map(|z| ort.find(z))
+        .min()
+        .map(|p| &ort[..p])
 }
 
 pub(crate) fn abstand_zu(s: &StrasseRef, lat: f64, lon: f64) -> f64 {
