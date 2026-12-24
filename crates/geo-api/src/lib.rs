@@ -198,6 +198,8 @@ pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(web::wurzel))
         .route("/en", get(web::englisch))
+        .route("/robots.txt", get(web::robots))
+        .route("/sitemap.xml", get(web::sitemap))
         .route("/de", get(web::deutsch))
         .route("/static/{*datei}", get(alt::statisch))
         .route("/docs", get(alt::doku))

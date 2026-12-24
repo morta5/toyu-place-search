@@ -36,7 +36,8 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
         return None;
     }
     match pfad {
-        "/" | "/en" | "/de" | "/docs" | "/redoc" | "/openapi.json" | "/health" | "/health/ready" => None,
+        "/" | "/en" | "/de" | "/robots.txt" | "/sitemap.xml" | "/docs" | "/redoc" | "/openapi.json" | "/health"
+        | "/health/ready" => None,
         p if (p.starts_with("/web/") || p.starts_with("/static/")) && *methode == Method::GET => None,
         // die Telemetrie meldet sich mit dem JWT des Fahrers an (nicht mit einem API-Schlüssel)
         "/telemetry/ws" => None,
@@ -184,7 +185,9 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
         kopf.insert("x-geo-release", v);
     }
     kopf.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    kopf.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Antworten der Schnittstellen nie zwischenspeichern; Dateien setzen selbst, wie lange sie gelten
+    kopf.entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     if let Some(c) = cors {
         kopf.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, c);
         kopf.insert(header::VARY, HeaderValue::from_static("Origin"));

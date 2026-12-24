@@ -88,3 +88,57 @@ fn eingebettete_bibliothek_ist_aktuell() {
         }
     }
 }
+
+#[tokio::test]
+async fn startseite_ist_fuer_suchmaschinen_beschrieben() {
+    let app = gemeinsam::testapp_mit(geo_auth::Auth::aus());
+    const BASIS: &str = "https://geo-search.toyumobility.de";
+    for (pfad, eigene) in [("/", format!("{BASIS}/")), ("/en", format!("{BASIS}/en"))] {
+        let (_, _, _, text) = hole(&app, pfad, "text/html").await;
+        for teil in [
+            format!("<link rel=\"canonical\" href=\"{eigene}\">"),
+            format!("<link rel=\"alternate\" hreflang=\"de\" href=\"{BASIS}/\">"),
+            format!("<link rel=\"alternate\" hreflang=\"en\" href=\"{BASIS}/en\">"),
+            format!("<link rel=\"alternate\" hreflang=\"x-default\" href=\"{BASIS}/en\">"),
+            format!("<meta property=\"og:image\" content=\"{BASIS}/web/og.png\">"),
+            "<meta name=\"twitter:card\" content=\"summary_large_image\">".into(),
+        ] {
+            assert!(text.contains(&teil), "{pfad}: {teil}");
+        }
+        let roh = text.split("<script type=\"application/ld+json\">").nth(1).expect(pfad);
+        let daten: serde_json::Value = serde_json::from_str(roh.split("</script>").next().unwrap()).expect(pfad);
+        assert_eq!(
+            (daten["@type"].as_str(), daten["url"].as_str()),
+            (Some("WebApplication"), Some(eigene.as_str()))
+        );
+    }
+    let (s, typ, _, text) = hole(&app, "/robots.txt", "*/*").await;
+    assert_eq!(s, 200);
+    assert!(
+        typ.starts_with("text/plain") && text.contains(&format!("Sitemap: {BASIS}/sitemap.xml")),
+        "{text}"
+    );
+    let (s, typ, _, text) = hole(&app, "/sitemap.xml", "*/*").await;
+    assert_eq!(s, 200);
+    assert!(typ.starts_with("application/xml"), "{typ}");
+    assert!(text.contains(&format!("<loc>{BASIS}/</loc>")) && text.contains(&format!("<loc>{BASIS}/en</loc>")));
+    assert_eq!(hole(&app, "/web/og.png", "*/*").await.0, 200);
+}
+
+#[tokio::test]
+async fn dateien_duerfen_zwischengespeichert_werden_antworten_nicht() {
+    let app = gemeinsam::testapp_mit(geo_auth::Auth::aus());
+    let cache = |pfad: &'static str| {
+        let r = app.router.clone();
+        async move {
+            let a = r
+                .oneshot(Request::get(pfad).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            a.headers()["cache-control"].to_str().unwrap().to_string()
+        }
+    };
+    assert_eq!(cache("/static/address-autocomplete.js").await, "public, max-age=3600");
+    assert_eq!(cache("/web/seite.css").await, "public, max-age=600");
+    assert_eq!(cache("/autocomplete?query=Haupt").await, "no-store");
+}

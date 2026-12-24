@@ -65,12 +65,39 @@ pub async fn datei(Path(name): Path<String>) -> Response {
         "logo-dunkel.png" => ("image/png", include_bytes!("../web/logo-dunkel.png")),
         "favicon.png" => ("image/png", include_bytes!("../web/favicon.png")),
         "favicon-dunkel.png" => ("image/png", include_bytes!("../web/favicon-dunkel.png")),
+        "og.png" => ("image/png", include_bytes!("../web/og.png")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     // fremde Seiten binden die Bibliothek als Modul ein: dafür braucht es CORS
     (
-        [(header::CONTENT_TYPE, typ), (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        [
+            (header::CONTENT_TYPE, typ),
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            (header::CACHE_CONTROL, "public, max-age=600"),
+        ],
         inhalt,
+    )
+        .into_response()
+}
+
+pub async fn robots() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "User-agent: *\nAllow: /$\nAllow: /en\nAllow: /web/\nAllow: /static/\nDisallow: /\n\nSitemap: https://geo-search.toyumobility.de/sitemap.xml\n",
+    )
+        .into_response()
+}
+
+pub async fn sitemap() -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+            "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+            "<url><loc>https://geo-search.toyumobility.de/</loc></url>\n",
+            "<url><loc>https://geo-search.toyumobility.de/en</loc></url>\n",
+            "</urlset>\n"
+        ),
     )
         .into_response()
 }

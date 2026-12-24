@@ -41,7 +41,12 @@ pub async fn statisch(Path(name): Path<String>) -> Response {
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (
-        [(header::CONTENT_TYPE, typ), (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        [
+            (header::CONTENT_TYPE, typ),
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            // eine Stunde: Verbesserungen kommen bald an, ohne dass jeder Seitenaufruf die Datei neu lädt
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
         inhalt,
     )
         .into_response()
