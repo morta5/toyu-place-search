@@ -24,6 +24,9 @@ pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
     let idx = s.index.hole();
     let liste: Vec<Value> = suche_features(&idx, &text, limit as usize, None, None, geo_suche::ART_ALLE, None)
         .into_iter()
+        // Nennt die Eingabe eine Anschrift, die es nicht gibt, ist die Antwort leer (wie bei der alten Adresssuche), nicht
+        // irgendeine ähnlich klingende Straße
+        .filter(|f| !nennt_hausnummer(&text) || f["properties"]["type"] == "house")
         .map(|f| {
             let (lon, lat) = (f["geometry"]["coordinates"][0].as_f64().unwrap_or(0.0), f["geometry"]["coordinates"][1].as_f64().unwrap_or(0.0));
             let pr = &f["properties"];
@@ -43,4 +46,13 @@ pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
         })
         .collect();
     Ok(Json(Value::Array(liste)))
+}
+
+/// „Straße 12, …“: Der Teil vor dem ersten Komma endet auf eine Hausnummer.
+fn nennt_hausnummer(q: &str) -> bool {
+    let mut woerter = q.split(',').next().unwrap_or("").split_whitespace().rev();
+    woerter
+        .next()
+        .is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+        && woerter.next().is_some()
 }

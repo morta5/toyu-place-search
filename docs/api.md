@@ -11,6 +11,7 @@ All are `GET` requests on the service, the search ones need no key.
 | `/places?query=2453` | Towns with postcodes, by the beginning of a name or postcode. |
 | `/reverse?latitude=…&longitude=…` | The address at a position. |
 | `/locate` | The visitor's rough place, guessed from the internet address; `{"source": null}` if unknown. |
-| `/api`, `/photon/api`, `/photon/reverse` | Answers like [Photon](https://github.com/komoot/photon): point a program that expects a Photon server at this address, or at this address plus `/photon` (then `reverse` works too). |
+| `/api`, `/api/reverse` | Answers like [Photon](https://github.com/komoot/photon), for programs that expect a Photon server. Photon's own `/reverse` address is taken: point such programs at `/api/reverse` (for example with a rewrite rule in your proxy). |
+| `/photon/api`, `/photon/reverse` | The GeoJSON answers of the old address search (`name` and `street` on every hit). |
 | `/nominatim/search` | Answers like [Nominatim](https://nominatim.org) (simple form). |
 | `/health`, `/health/ready`, `/metrics` | For monitoring. |

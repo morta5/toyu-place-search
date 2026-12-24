@@ -160,7 +160,7 @@ pub(crate) fn photon_feature(f: &Fund) -> Option<Value> {
             t.strasse.lon,
             t.strasse.id,
             "street",
-            json!({"name": t.strasse.name, "city": t.strasse.ort, "postcode": t.strasse.plz}),
+            json!({"name": t.strasse.name, "street": t.strasse.name, "city": t.strasse.ort, "postcode": t.strasse.plz}),
         ),
         Gegenstand::Adresse(v) => {
             let nr = v.house_number.as_deref().filter(|h| *h != "0");
@@ -170,7 +170,7 @@ pub(crate) fn photon_feature(f: &Fund) -> Option<Value> {
                 v.longitude?,
                 v.address_id.unwrap_or(0),
                 "house",
-                json!({"street": s, "city": v.city, "postcode": v.postal_code, "housenumber": nr, "osm_key": "place", "osm_value": "house"}),
+                json!({"name": s, "street": s, "city": v.city, "postcode": v.postal_code, "housenumber": nr, "osm_key": "place", "osm_value": "house"}),
             )
         }
         Gegenstand::Ziel(z) => {

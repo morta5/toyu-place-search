@@ -29,6 +29,7 @@ fn feature(
         "type": "house",
         "osm_key": "place",
         "osm_value": "house",
+        "name": strasse,
         "street": strasse,
         "city": stadt,
     });
@@ -47,6 +48,15 @@ pub(crate) fn feature_aus_validierung(v: &Validierung) -> Option<Value> {
     }
     let nr = v.house_number.as_deref().filter(|h| *h != "0");
     let s = v.street_name.as_deref()?;
+    let Some(nr) = nr else {
+        let mut props =
+            json!({"osm_id": 0, "type": "street", "osm_key": "highway", "name": s, "street": s, "city": v.city});
+        if let Some(p) = &v.postal_code {
+            props["postcode"] = p.as_str().into();
+        }
+        let punkt = json!({"type": "Point", "coordinates": [v.longitude?, v.latitude?]});
+        return Some(json!({"type": "Feature", "geometry": punkt, "properties": props}));
+    };
     Some(feature(
         v.latitude?,
         v.longitude?,
@@ -54,7 +64,7 @@ pub(crate) fn feature_aus_validierung(v: &Validierung) -> Option<Value> {
         s,
         v.city.as_deref()?,
         v.postal_code.as_deref(),
-        nr,
+        Some(nr),
     ))
 }
 
@@ -87,8 +97,50 @@ pub(crate) fn suche_features(
         .collect()
 }
 
+/// So antwortet Photon selbst: eine Anschrift ohne `name`, eine Straße nur mit ihrem Namen. Unter `/photon/...` bleibt die
+/// Form der alten Adresssuche, mit beiden Feldern.
+fn wie_photon(mut f: Value) -> Value {
+    let feld = match f["properties"]["type"].as_str() {
+        Some("house") => "name",
+        Some("street") => "street",
+        _ => return f,
+    };
+    if let Some(p) = f["properties"].as_object_mut() {
+        p.remove(feld);
+    }
+    f
+}
+
 fn sammlung(features: Vec<Value>) -> Json<Value> {
     Json(json!({"type": "FeatureCollection", "features": features}))
+}
+
+/// `/api`: für Programme, die einen Photon-Server erwarten.
+pub async fn suche_wie_photon(s: State<Arc<AppState>>, q: RawQuery) -> Result<Json<Value>, Ungueltig> {
+    let Json(v) = suche(s, q).await?;
+    Ok(sammlung(
+        v["features"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(wie_photon)
+            .collect(),
+    ))
+}
+
+/// `/api/reverse`: ebenso (`/reverse` gehört der Form der alten Adresssuche).
+pub async fn reverse_wie_photon(s: State<Arc<AppState>>, q: RawQuery) -> Result<Json<Value>, Ungueltig> {
+    let Json(v) = reverse(s, q).await?;
+    Ok(sammlung(
+        v["features"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(wie_photon)
+            .collect(),
+    ))
 }
 
 pub async fn suche(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Json<Value>, Ungueltig> {

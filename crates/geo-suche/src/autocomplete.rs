@@ -63,7 +63,16 @@ pub fn autocomplete(idx: &Index, a: &AutoAnfrage) -> Vec<StrassenTreffer> {
         }
         return autocomplete(idx, &AutoAnfrage { plz: None, ..a.clone() });
     }
-    for (trennen, filtern) in [(true, true), (true, false), (false, false)] {
+    let erste = suche(idx, a, true, true);
+    if erste.first().is_none_or(|t| t.score < 0.85) {
+        if let Some(treffer) = mit_angefangenem_ort(idx, a) {
+            return treffer;
+        }
+    }
+    if !erste.is_empty() {
+        return erste;
+    }
+    for (trennen, filtern) in [(true, false), (false, false)] {
         let treffer = suche(idx, a, trennen, filtern);
         if !treffer.is_empty() {
             return treffer;
@@ -72,8 +81,33 @@ pub fn autocomplete(idx: &Index, a: &AutoAnfrage) -> Vec<StrassenTreffer> {
     vec![]
 }
 
+/// „Kampstraße Neum“: Das letzte Wort ist der Anfang eines Ortsnamens. Gilt nur, wenn davor dann eine Straße gut passt.
+fn mit_angefangenem_ort(idx: &Index, a: &AutoAnfrage) -> Option<Vec<StrassenTreffer>> {
+    if a.city.is_some() {
+        return None;
+    }
+    let norm = normalisiere_strasse(&a.query);
+    let (rest, anfang) = norm.rsplit_once(' ')?;
+    let anfang = normalisiere_kompakt(anfang);
+    if anfang.len() < 3 {
+        return None;
+    }
+    let orte = idx.ortsliste();
+    let ab = orte.partition_point(|(k, _, _)| *k < anfang);
+    let mut staedte: Vec<String> = orte[ab..]
+        .iter()
+        .take_while(|(k, _, _)| k.starts_with(&anfang))
+        .map(|(k, _, _)| k.clone())
+        .collect();
+    staedte.dedup();
+    if staedte.is_empty() {
+        return None;
+    }
+    let treffer = suche_in(idx, a, rest.to_string(), staedte, true);
+    treffer.first().is_some_and(|t| t.score >= 0.85).then_some(treffer)
+}
+
 fn suche(idx: &Index, a: &AutoAnfrage, stadt_trennen: bool, filtern: bool) -> Vec<StrassenTreffer> {
-    let limit = a.limit.clamp(1, 100);
     let mut norm = normalisiere_strasse(&a.query);
     let mut stadt = a.city.as_deref().map(stadt_kandidaten).unwrap_or_default();
     if stadt.is_empty() && stadt_trennen {
@@ -85,6 +119,12 @@ fn suche(idx: &Index, a: &AutoAnfrage, stadt_trennen: bool, filtern: bool) -> Ve
     if !filtern {
         stadt.clear();
     }
+    suche_in(idx, a, norm, stadt, filtern)
+}
+
+/// Sucht `norm` als Straßennamen; `stadt` sind die zugelassenen Orte (leer = alle).
+fn suche_in(idx: &Index, a: &AutoAnfrage, norm: String, stadt: Vec<String>, filtern: bool) -> Vec<StrassenTreffer> {
+    let limit = a.limit.clamp(1, 100);
     let plz = a.plz.as_deref().filter(|_| filtern);
     let qk = norm.replace(' ', "");
     if qk.is_empty() {
@@ -157,7 +197,8 @@ fn suche(idx: &Index, a: &AutoAnfrage, stadt_trennen: bool, filtern: bool) -> Ve
     }
 
     // Stufe C: Editierabstand im FST
-    if punkte.len() < limit && laenge >= 4.0 {
+    // auch bei genug Treffern, wenn keiner gut ist: sonst verdrängten viele halbwegs ähnliche Namen den mit nur einem Tippfehler
+    if (punkte.len() < limit || punkte.values().all(|p| *p < 0.75)) && laenge >= 4.0 {
         let dist = if laenge >= 8.0 { 2 } else { 1 };
         vermerke(
             idx.namen_aehnlich(&qk, dist, MAX_NAMEN),
@@ -195,6 +236,18 @@ fn suche(idx: &Index, a: &AutoAnfrage, stadt_trennen: bool, filtern: bool) -> Ve
     // Gute Treffer (Präfix, fast gleich) verdrängen schwache unscharfe Nachzügler
     if treffer.first().is_some_and(|t| t.score >= 0.85) {
         treffer.retain(|t| t.score >= 0.5);
+    }
+    // Die Entfernung darf den am besten geschriebenen Namen nicht aus der Liste drängen: er bekommt sonst den letzten Platz
+    let beste = treffer.iter().take(limit).map(|t| t.score).fold(0.0, f64::max);
+    if let Some(i) = treffer
+        .iter()
+        .enumerate()
+        .skip(limit)
+        .filter(|(_, t)| t.score > beste)
+        .max_by(|x, y| x.1.score.total_cmp(&y.1.score).then(y.0.cmp(&x.0)))
+        .map(|(i, _)| i)
+    {
+        treffer.swap(limit - 1, i);
     }
     treffer.truncate(limit);
     treffer

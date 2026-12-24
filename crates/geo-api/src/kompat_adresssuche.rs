@@ -112,7 +112,7 @@ pub async fn reverse(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> R
     // Fahrer-App und Kommentare der Altlösung nennen beide Schreibweisen: latitude/longitude und lat/lon
     let lat = p.zahl_alias("latitude", "lat", -90.0, 90.0);
     let lon = p.zahl_alias("longitude", "lon", -180.0, 180.0);
-    let max = p.zahl_opt("max_distance_km", 0.01, 20.0);
+    let max = p.zahl_opt("max_distance_km", 0.0, 20000.0);
     p.fertig()?;
     let idx = s.index.hole();
     let v = geo_suche::reverse(&idx, lat, lon, max);

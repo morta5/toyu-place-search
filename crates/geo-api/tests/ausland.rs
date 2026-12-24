@@ -381,3 +381,306 @@ async fn genannter_ort_schlaegt_gleichnamige_strasse_anderswo() {
     let p = erster(&app, "Rathaus Aidlingen").await;
     assert_eq!(p["name"], "Rathaus", "{p}");
 }
+
+/// Auf einer Straße ohne Hausnummern darf die Antwort nicht die Anschrift einer Nachbarstraße sein.
+#[tokio::test]
+async fn reverse_auf_einer_strasse_ohne_hausnummern_nennt_diese_strasse() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(54.0705, 9.981, &[("place", "town"), ("name", "Neumünster")]);
+    w.strasse(54.0700, 9.9800, &[("name", "Feldweg"), ("addr:city", "Neumünster")]);
+    w.strasse(54.0710, 9.9800, &[("name", "Hauptstraße"), ("addr:city", "Neumünster")]);
+    // Haus an der Hauptstraße, rund 90 m nördlich des Feldwegs
+    w.knoten(
+        54.07082,
+        9.9805,
+        &[
+            ("addr:street", "Hauptstraße"),
+            ("addr:housenumber", "7"),
+            ("addr:city", "Neumünster"),
+        ],
+    );
+    // Haus an der Hauptstraße, weit zurückgesetzt: rund 5 m neben dem Feldweg
+    w.knoten(
+        54.07005,
+        9.9808,
+        &[
+            ("addr:street", "Hauptstraße"),
+            ("addr:housenumber", "9"),
+            ("addr:city", "Neumünster"),
+        ],
+    );
+    let app = w.app();
+    let alt = |lat: f64, lon: f64| format!("/reverse?latitude={lat}&longitude={lon}");
+
+    // auf dem Feldweg: die Straße, ohne Nummer
+    let (_, _, v) = anfrage(&app, "GET", &alt(54.07001, 9.9802), None, None).await;
+    assert_eq!(
+        (v["street_name"].as_str(), v["house_number"].as_str()),
+        (Some("Feldweg"), None),
+        "{v}"
+    );
+    assert_eq!(v["exists"], true, "{v}");
+    let (_, _, v) = anfrage(&app, "GET", "/api/reverse?lat=54.07001&lon=9.9802", None, None).await;
+    let p = &v["features"][0]["properties"];
+    assert_eq!(
+        (
+            p["type"].as_str(),
+            p["name"].as_str(),
+            p["street"].as_str(),
+            p["housenumber"].as_str()
+        ),
+        (Some("street"), Some("Feldweg"), None, None),
+        "{v}"
+    );
+    // wer am Haus selbst steht, bekommt das Haus, auch wenn die andere Straße näher als die eigene ist
+    let (_, _, v) = anfrage(&app, "GET", &alt(54.07006, 9.98081), None, None).await;
+    assert_eq!(
+        (v["street_name"].as_str(), v["house_number"].as_str()),
+        (Some("Hauptstraße"), Some("9")),
+        "{v}"
+    );
+    // auf der Straße vor dem Haus bleibt es bei der Nummer
+    let (_, _, v) = anfrage(&app, "GET", &alt(54.0710, 9.9805), None, None).await;
+    assert_eq!(
+        (v["street_name"].as_str(), v["house_number"].as_str()),
+        (Some("Hauptstraße"), Some("7")),
+        "{v}"
+    );
+}
+
+// Die folgenden Fälle stammen aus den Prüfungen der alten Adresssuche (test_api_cases.py, test_performance_strict.py).
+
+fn namen(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|e| format!("{}, {}", e["name"].as_str().unwrap(), e["city"].as_str().unwrap()))
+        .collect()
+}
+
+async fn vorschlaege(app: &Testapp, q: &str, rest: &str) -> Vec<String> {
+    let (s, _, v) = anfrage(
+        app,
+        "GET",
+        &format!("/autocomplete?query={}{rest}", kodiert(q)),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{q}");
+    namen(&v)
+}
+
+/// „Kampstraße Neum“: ein angefangener Ortsname grenzt ein, statt nichts zu finden.
+#[tokio::test]
+async fn angefangener_ortsname_am_ende() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.strasse(54.07, 9.98, &[("name", "Kampstraße"), ("addr:city", "Neumünster")]);
+    w.strasse(54.32, 10.13, &[("name", "Kampstraße"), ("addr:city", "Kiel")]);
+    w.knoten(54.07, 9.98, &[("place", "town"), ("name", "Neumünster")]);
+    w.knoten(54.32, 10.13, &[("place", "city"), ("name", "Kiel")]);
+    let app = w.app();
+    assert_eq!(
+        vorschlaege(&app, "Kampstraße Neum", "").await,
+        ["Kampstraße, Neumünster"]
+    );
+    assert_eq!(
+        vorschlaege(&app, "kampstraße neumuen", "").await,
+        ["Kampstraße, Neumünster"]
+    );
+}
+
+/// Ein Tippfehler (ein Buchstabe) wird auch gefunden, wenn schon genug schwächere Treffer da sind.
+#[tokio::test]
+async fn tippfehler_neben_vielen_aehnlichen_namen() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(50.1, 8.6, &[("place", "city"), ("name", "Frankfurt")]);
+    for (i, name) in ["Petenweg", "Beetenweg", "Grethenweg"].iter().enumerate() {
+        w.strasse(50.1 + i as f64 * 0.001, 8.6, &[("name", name)]);
+    }
+    let app = w.app();
+    let v = vorschlaege(&app, "gretenweg", "&limit=2").await;
+    assert!(v.contains(&"Grethenweg, Frankfurt".to_string()), "{v:?}");
+}
+
+/// Sehr kleine Werte für `max_distance_km` nahm der alte Dienst an.
+#[tokio::test]
+async fn reverse_mit_winzigem_umkreis() {
+    let app = griechenland().app();
+    let (s, _, v) = anfrage(
+        &app,
+        "GET",
+        "/reverse?latitude=53.5511&longitude=9.9937&max_distance_km=0.0001",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["exists"], false);
+}
+
+/// Der am besten geschriebene Treffer bleibt in der Liste, auch wenn er weit weg liegt und Schlechteres näher ist.
+#[tokio::test]
+async fn bester_name_faellt_nicht_wegen_der_entfernung_heraus() {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(53.59, 10.21, &[("place", "city"), ("name", "Hamburg")]);
+    w.knoten(48.0, 11.0, &[("place", "town"), ("name", "Fernstadt")]);
+    for (i, name) in ["Geibelstraße", "Goebelstraße", "Waibelstraße"].iter().enumerate() {
+        w.strasse(53.59 + i as f64 * 0.001, 10.21, &[("name", name)]);
+    }
+    w.strasse(48.0, 11.0, &[("name", "Gabelstraße")]);
+    let app = w.app();
+    let v = vorschlaege(&app, "galbelstraße", "&limit=3&latitude=53.59&longitude=10.21").await;
+    assert_eq!(v.len(), 3, "{v:?}");
+    assert!(v.contains(&"Gabelstraße, Fernstadt".to_string()), "{v:?}");
+}
+
+/// Teststraße mit Hausnummern.
+fn mit_nummern(strasse: &str, nummern: &[&str]) -> Testapp {
+    let mut w = Welt::staat("DE", "Deutschland", 50.0, 9.0);
+    w.knoten(54.0, 10.0, &[("place", "town"), ("name", "Teststadt")]);
+    w.strasse(54.0, 10.0, &[("name", strasse)]);
+    for (i, n) in nummern.iter().enumerate() {
+        w.knoten(
+            54.0,
+            10.0 + i as f64 * 0.0001,
+            &[
+                ("addr:street", strasse),
+                ("addr:housenumber", n),
+                ("addr:postcode", "00000"),
+            ],
+        );
+    }
+    w.app()
+}
+
+async fn nummer(app: &Testapp, strasse: &str, hn: &str) -> String {
+    let pfad = format!(
+        "/validate?street_name={}&house_number={}&city=Teststadt",
+        kodiert(strasse),
+        kodiert(hn)
+    );
+    let (s, _, v) = anfrage(app, "GET", &pfad, None, None).await;
+    assert_eq!(s, 200, "{hn}");
+    v["house_number"].as_str().unwrap_or("").to_string()
+}
+
+/// test_validate_schreibweise.py: Groß-/Kleinschreibung und Leerzeichen in Hausnummern sind egal.
+#[tokio::test]
+async fn hausnummer_schreibweise_ist_egal() {
+    let app = mit_nummern("Achtern Knick", &["10", "11", "11a", "12", "12A", "13 b"]);
+    for (ein, erwartet) in [
+        ("11a", "11a"),
+        ("11A", "11a"),
+        ("11 a", "11a"),
+        (" 11 A ", "11a"),
+        ("12A", "12A"),
+        ("12a", "12A"),
+        ("12 a", "12A"),
+        ("13b", "13 b"),
+        ("13B", "13 b"),
+        ("13 b", "13 b"),
+        ("11", "11"),
+        ("12", "12"),
+    ] {
+        assert_eq!(nummer(&app, "Achtern Knick", ein).await, erwartet, "{ein}");
+    }
+}
+
+/// scripts/image-smoke.py und test_photon_compat.py: die Form, die `/photon/...` bei der alten Adresssuche hatte.
+#[tokio::test]
+async fn photon_pfade_wie_bei_der_alten_adresssuche() {
+    let app = mit_nummern("Stagingallee", &["1"]);
+    let (_, _, v) = anfrage(&app, "GET", "/autocomplete?query=Stagingallee&limit=5", None, None).await;
+    assert_eq!(v[0]["name"], "Stagingallee", "{v}");
+    for pfad in ["/photon/api/?q=Stagingallee&limit=5", "/photon/reverse?lat=54&lon=10"] {
+        let (_, _, v) = anfrage(&app, "GET", pfad, None, None).await;
+        let p = &v["features"][0]["properties"];
+        for (feld, wert) in [
+            ("name", "Stagingallee"),
+            ("street", "Stagingallee"),
+            ("city", "Teststadt"),
+            ("postcode", "00000"),
+        ] {
+            assert_eq!(p[feld], wert, "{pfad} {feld}: {v}");
+        }
+        assert!(
+            v["features"][0]["geometry"]["coordinates"][0].as_f64().unwrap() > 9.9,
+            "Länge zuerst: {v}"
+        );
+    }
+}
+
+/// test_nominatim_compat.py: eine Anschrift, die es nicht gibt, ergibt eine leere Liste; eine Straße nennt ihren Namen.
+#[tokio::test]
+async fn nominatim_wie_bei_der_alten_adresssuche() {
+    let app = mit_nummern("Stagingallee", &["1"]);
+    let hole = |q: &'static str| {
+        let app = &app;
+        async move {
+            let (s, _, v) = anfrage(
+                app,
+                "GET",
+                &format!("/nominatim/search?q={}&format=json", kodiert(q)),
+                None,
+                None,
+            )
+            .await;
+            assert_eq!(s, 200, "{q}");
+            v
+        }
+    };
+    let v = hole("Stagingallee 1, 00000 Teststadt").await;
+    assert_eq!(
+        (v[0]["lat"].as_str(), v[0]["lon"].as_str()),
+        (Some("54.0000000"), Some("10.0000000")),
+        "{v}"
+    );
+    assert_eq!(hole("Unbekanntweg 5, Teststadt").await, serde_json::json!([]));
+    let v = hole("Stagingallee, Teststadt").await;
+    assert!(
+        v[0]["display_name"].as_str().unwrap().starts_with("Stagingallee"),
+        "{v}"
+    );
+}
+
+/// test_utils_house_number.py (`find_nearest_house_number`), über die Schnittstelle: eine fehlende Nummer findet die nächste.
+#[tokio::test]
+async fn fehlende_hausnummer_findet_die_naechste() {
+    for (vorhanden, gesucht, erlaubt) in [
+        (&["20", "21", "22"][..], "21", &["21"][..]),
+        (&["21a", "21b"], "21c", &["21a", "21b"]),
+        (&["10", "10a"], "10b", &["10", "10a"]),
+        (&["22", "130"], "21", &["22"]),
+        (&["48", "52"], "50", &["48", "52"]),
+        (&["110", "16", "18"], "17", &["16", "18"]),
+        (&["10", "11", "11a", "12"], "11A", &["11a"]),
+        (&["12 a", "13"], "12a", &["12 a"]),
+    ] {
+        let app = mit_nummern("Prüfweg", vorhanden);
+        let pfad = format!(
+            "/validate?street_name={}&house_number={}&city=Teststadt",
+            kodiert("Prüfweg"),
+            kodiert(gesucht)
+        );
+        let (_, _, v) = anfrage(&app, "GET", &pfad, None, None).await;
+        // unbekannte Nummern werden seit dem 24.12. so zurückgegeben wie eingegeben, mit der Lage der nächsten
+        if v["approximate"] == true {
+            assert_eq!(v["house_number"], gesucht, "{vorhanden:?}: {v}");
+            let lon = v["longitude"].as_f64().unwrap();
+            let naechste: Vec<f64> = erlaubt
+                .iter()
+                .map(|n| 10.0 + vorhanden.iter().position(|x| x == n).unwrap() as f64 * 0.0001)
+                .collect();
+            assert!(
+                naechste.iter().any(|l| (l - lon).abs() < 1e-6),
+                "{vorhanden:?} {gesucht}: {v}"
+            );
+        } else {
+            assert!(
+                erlaubt.contains(&v["house_number"].as_str().unwrap()),
+                "{vorhanden:?} {gesucht}: {v}"
+            );
+        }
+    }
+}

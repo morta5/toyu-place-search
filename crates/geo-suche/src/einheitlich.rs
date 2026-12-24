@@ -172,18 +172,19 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
         .or_else(im_text)
         .map(|o| stadt_kandidaten(&o))
         .unwrap_or_default();
-    for mut t in strassen.drain(..) {
+    let mut strasse_getroffen = false;
+    for t in strassen.drain(..) {
+        // nur der Rang sinkt: die Güte des Namens bleibt, wie sie in der Antwort steht
         let name = geo_core::normalisiere_kompakt(&t.strasse.name);
-        if !orte.is_empty()
+        let anderswo = !orte.is_empty()
             && !orte
                 .iter()
-                .any(|o| stadt_passt(&t.strasse, o) || name.contains(o.as_str()))
-        {
-            t.score *= ANDERER_ORT;
-        }
+                .any(|o| stadt_passt(&t.strasse, o) || name.contains(o.as_str()));
+        let abschlag = if anderswo { ANDERER_ORT } else { 1.0 };
+        strasse_getroffen |= !anderswo && t.score >= 0.99;
         let abstand = lage.map(|(la, lo)| abstand_zu(&t.strasse, la, lo));
         funde.push(Fund {
-            rang: t.score * GEWICHT_STRASSE * naehe(abstand),
+            rang: t.score * abschlag * GEWICHT_STRASSE * naehe(abstand),
             score: t.score,
             abstand_km: abstand,
             staat: t.strasse.staat,
@@ -201,10 +202,7 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     };
     // Nennt die Eingabe (ohne Hausnummer) genau eine Straße, zählen nur Ziele, die so heißen (etwa die Haltestelle
     // "Kieler Straße"), nicht die vielen, die dort bloß liegen
-    let strasse_genannt = anschrift.hausnummer.is_none()
-        && funde
-            .iter()
-            .any(|f| matches!(f.gegenstand, Gegenstand::Strasse(_)) && f.score >= 0.99);
+    let strasse_genannt = anschrift.hausnummer.is_none() && strasse_getroffen;
     for t in ziele
         .into_iter()
         .filter(|t| !strasse_genannt || t.score >= 0.75)
