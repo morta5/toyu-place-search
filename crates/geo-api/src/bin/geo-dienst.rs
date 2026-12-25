@@ -138,6 +138,9 @@ async fn main() -> Result<()> {
     }
 
     // Vollsperrungen des Verkehrsdienstes: jede Route meidet sie
+    if let Some(url) = umgebung("GEO_MELDUNGEN_URL") {
+        geo_routing::fremdmeldungen::starte_abruf(url);
+    }
     if let Some(url) = umgebung("GEO_SPERREN_URL") {
         geo_routing::fremdsperren::starte_abruf(url);
     }

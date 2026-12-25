@@ -38,6 +38,7 @@ Settings are environment variables: with Docker `-e NAME=value`. All are optiona
 | `GEO_IP_LOCATION` | `0`: do not download the database that estimates a visitor's place from the internet address. | `1` | `0` |
 | `GEO_IP_DB` | Your own location database file in MMDB format, instead of the downloaded one. | downloaded DB-IP Lite | `/data/GeoLite2-City.mmdb` |
 | `GEO_VALHALLA_URL` | Address of a [Valhalla](https://github.com/valhalla/valhalla) route planner, if you want route requests. | off | `http://valhalla:8002` |
+| `GEO_MELDUNGEN_URL` | A GeoJSON FeatureCollection of further traffic reports, fetched every minute and shown in `GET /traffic/incidents` within the radius (at most 1500). Each feature needs `properties.id` and a `Point` or `LineString`. | off | `http://traffic:8096/reports.json` |
 
 ## Keys for protected requests
 

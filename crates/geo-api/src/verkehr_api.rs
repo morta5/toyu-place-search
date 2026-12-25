@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const MAX_ABSTAND_MELDUNG_M: f64 = 50.0;
+/// Höchstens so viele Meldungen des Verkehrsdienstes je Antwort (Sperrungen und Schweres stehen dort zuerst).
+const MAX_FREMDE: usize = 1500;
 
 fn fehler422(loc: &str, msg: &str) -> Ungueltig {
     Ungueltig(vec![json!({"loc": ["body", loc], "msg": msg, "type": "value_error"})])
@@ -103,6 +105,13 @@ pub async fn liste(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
             .iter()
             .filter(|m| nah(m.lat, m.lon))
             .map(meldung_feature),
+    );
+    features.extend(
+        geo_routing::fremdmeldungen::alle()
+            .iter()
+            .filter(|f| geo_routing::fremdmeldungen::punkte(f).any(|(la, lo)| nah(la, lo)))
+            .take(MAX_FREMDE)
+            .cloned(),
     );
     Ok(Json(json!({"type": "FeatureCollection", "features": features})))
 }

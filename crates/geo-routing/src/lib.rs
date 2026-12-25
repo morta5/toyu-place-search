@@ -1,6 +1,7 @@
 //! Valhalla als gekapselter Routenmotor (nur HTTP/JSON zu einer festen Adresse, nie nach außen) und die zwei Antwortformen
 //! der Altdienste: OSRM (Valhalla-Antwort unverändert, `routing-service`) und GraphHopper (`paths[0].time/distance/points`).
 
+pub mod fremdmeldungen;
 pub mod fremdsperren;
 mod graphhopper;
 mod polyline;
