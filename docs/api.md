@@ -8,6 +8,7 @@ All are `GET` requests on the service, the search ones need no key.
 | `/validate?street_name=…&house_number=…&city=…` | Whether an address exists, with its position. A house number that is not recorded is answered with the position of the nearest recorded one and `approximate: true`. |
 | `/validate_voice` | The same for spoken (misheard) input. |
 | `/house_numbers?street_id=…&street=…` | All house numbers of a street found by `/autocomplete`. |
+| `/strassen?ort=Neumünster` | All street names of a town, once each, sorted: `{"ort", "anzahl", "abgeschnitten", "strassen": [..]}`. Optional `plz` (beginning of a postcode) and `limit` (1–5000, default 5000). Unknown town: empty list. Cacheable for a day; 60 requests per minute and address. |
 | `/places?query=2453` | Towns with postcodes, by the beginning of a name or postcode. |
 | `/reverse?latitude=…&longitude=…` | The address at a position. |
 | `/locate` | The visitor's rough place, guessed from the internet address; `{"source": null}` if unknown. |

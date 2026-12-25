@@ -8,6 +8,8 @@ use crate::{
 };
 use axum::{
     extract::{RawQuery, State},
+    http::header,
+    response::{IntoResponse, Response},
     Json,
 };
 use geo_suche::{SuchAnfrage, Validierung};
@@ -132,6 +134,33 @@ pub async fn orte(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Resu
             .map(|(city, plz)| json!({"city": city, "postal_code": plz}))
             .collect(),
     )))
+}
+
+/// Größte Länge der Straßenliste.
+const MAX_STRASSEN: i64 = 5000;
+
+/// Alle Straßennamen eines Ortes (Vorgabe für die Spracherkennung, Abgleich verhörter Namen). Öffentliche Kartendaten, die sich nur
+/// mit dem Index ändern.
+pub async fn strassen(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Result<Response, Ungueltig> {
+    let mut p = Params::aus(q.as_deref());
+    let ort = p.text("ort", 1, 128);
+    let plz = p.text_opt("plz", 10);
+    let limit = p.ganzzahl("limit", 1, MAX_STRASSEN, MAX_STRASSEN) as usize;
+    p.fertig()?;
+    let idx = s.index.hole();
+    let mut namen = tokio::task::spawn_blocking({
+        let (idx, ort) = (idx.clone(), ort.clone());
+        move || geo_suche::strassennamen(&idx, &ort, plz.as_deref())
+    })
+    .await
+    .unwrap_or_default();
+    let abgeschnitten = namen.len() > limit;
+    namen.truncate(limit);
+    Ok((
+        [(header::CACHE_CONTROL, "public, max-age=86400")],
+        Json(json!({"ort": ort.trim(), "anzahl": namen.len(), "abgeschnitten": abgeschnitten, "strassen": namen})),
+    )
+        .into_response())
 }
 
 /// Alle Hausnummern einer Straße aus `/autocomplete` (`street_id`), natürlich sortiert. `street` (der Straßenname) schützt vor einer

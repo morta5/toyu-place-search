@@ -227,6 +227,7 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/reverse", get(kompat_adresssuche::reverse))
         .route("/locate", get(standort::standort))
         .route("/places", get(kompat_adresssuche::orte))
+        .route("/strassen", get(kompat_adresssuche::strassen))
         .route("/house_numbers", get(kompat_adresssuche::hausnummern))
         // auch dort, wo Programme einen Photon-Server erwarten
         .route("/api", get(kompat_photon::suche_wie_photon))

@@ -37,3 +37,15 @@ pub fn orte(idx: &Index, query: &str, limit: usize) -> Vec<(String, String)> {
         .map(|(_, ort, plz)| (ort.clone(), plz.clone()))
         .collect()
 }
+
+/// Alle Straßennamen eines Ortes, jeder einmal, nach Schreibweise ohne Zeichen sortiert; `plz` grenzt auf einen Anfang ein.
+pub fn strassennamen(idx: &Index, ort: &str, plz: Option<&str>) -> Vec<String> {
+    let mut namen = std::collections::BTreeSet::new();
+    for &id in idx.strassen_im_ort(&normalisiere_kompakt(ort.trim())) {
+        let s = idx.strasse(id);
+        if plz.is_none_or(|p| s.plz.as_deref().is_some_and(|x| x.starts_with(p))) && !s.name.is_empty() {
+            namen.insert((normalisiere_kompakt(&s.name), s.name));
+        }
+    }
+    namen.into_iter().map(|(_, n)| n).collect()
+}

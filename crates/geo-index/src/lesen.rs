@@ -44,6 +44,7 @@ pub struct Index {
     pho_post: Mmap,
     orte: Map<Mmap>,
     ortsliste: std::sync::OnceLock<Vec<(String, String, String)>>,
+    strassen_je_ort: std::sync::OnceLock<std::collections::HashMap<String, Vec<u32>>>,
     pub(crate) ziele: Option<crate::ziele::ZielDaten>,
 }
 
@@ -118,6 +119,7 @@ impl Index {
             pho_post: mmap(dir, "phonetik.post")?,
             orte: fst_map(dir, "orte.fst")?,
             ortsliste: Default::default(),
+            strassen_je_ort: Default::default(),
             ziele: if meta.format >= 4 {
                 Some(crate::ziele::ZielDaten::oeffnen(dir)?)
             } else {
@@ -348,6 +350,21 @@ impl Index {
             v.sort();
             v
         })
+    }
+
+    /// Kennungen aller Straßen eines Ortes (Name kompakt normalisiert); beim ersten Zugriff für alle Orte aufgebaut.
+    pub fn strassen_im_ort(&self, kompakt: &str) -> &[u32] {
+        let je_ort = self.strassen_je_ort.get_or_init(|| {
+            let mut m: std::collections::HashMap<String, Vec<u32>> = Default::default();
+            for id in 0..self.anzahl_strassen() {
+                let ort = self.strasse(id).ort;
+                if !ort.is_empty() {
+                    m.entry(geo_core::normalisiere_kompakt(&ort)).or_default().push(id);
+                }
+            }
+            m
+        });
+        je_ort.get(kompakt).map_or(&[], Vec::as_slice)
     }
 
     fn gitter_suche(grid: &Mmap, lat: f64, lon: f64, ringe: i64) -> Vec<u32> {

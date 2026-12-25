@@ -22,12 +22,15 @@ use std::{
 pub fn ist_offen(methode: &Method, pfad: &str) -> bool {
     let lesen = *methode == Method::GET;
     // Adresssuche und Geocoding (Nutzerentscheidung 30.11.2026)
-    (lesen && (matches!(pfad, "/autocomplete" | "/validate" | "/validate_voice" | "/reverse" | "/house_numbers" | "/places" | "/locate" | "/nominatim/search" | "/api" | "/api/" | "/api/reverse") || pfad.starts_with("/photon/")))
+    (lesen && (matches!(pfad, "/autocomplete" | "/validate" | "/validate_voice" | "/reverse" | "/house_numbers" | "/places" | "/strassen" | "/locate" | "/nominatim/search" | "/api" | "/api/" | "/api/reverse") || pfad.starts_with("/photon/")))
         // Routing, Verkehrslage, Meldungen lesen (Nutzerentscheidung 03.12.2026: lesend ohne Schlüssel).
         // `POST /route` berechnet nur und ändert nichts.
         || (matches!(pfad, "/route") && (lesen || *methode == Method::POST))
         || (lesen && (pfad == "/gh/route" || pfad == "/traffic/incidents" || pfad == "/traffic/incidents/reports"))
 }
+
+/// Anfragen je Minute und Adresse für die Straßenliste eines Ortes (große Antworten, ändern sich selten).
+const STRASSEN_JE_MINUTE: u32 = 60;
 
 /// Anfragen je Minute und Adresse für Meldungen ohne Schlüssel.
 const MELDUNGEN_JE_MINUTE: u32 = 30;
@@ -156,6 +159,12 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
             && !state
                 .auth
                 .begrenze(&client_adresse(&state, &req), state.offene_rate, jetzt))
+            || (pfad == "/strassen"
+                && !state.auth.begrenze(
+                    &format!("strassen:{}", client_adresse(&state, &req)),
+                    STRASSEN_JE_MINUTE,
+                    jetzt,
+                ))
             || (freie_meldung
                 && !state.auth.begrenze(
                     &format!("melden:{}", client_adresse(&state, &req)),
