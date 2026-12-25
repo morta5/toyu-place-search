@@ -338,6 +338,8 @@ pub fn zusammenfuehren(amtlich: Vec<Kandidat>, osm: Vec<Kandidat>, segmente: Vec
             staat: o.staat,
         });
     }
+    // die Eingaben stecken jetzt in `verschmolzen`: freigeben, bevor Straßen und Adressen aufgebaut werden
+    drop((amtlich, osm, osm_index, osm_vergeben));
     konflikte.sort_by(|a, b| b.abstand_m.total_cmp(&a.abstand_m));
     konflikte.truncate(100);
     p.konflikte = konflikte;

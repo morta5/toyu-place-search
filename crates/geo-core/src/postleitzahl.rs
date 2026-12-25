@@ -47,14 +47,28 @@ impl PlzFormen {
 
     /// Alle Formen, die mindestens 1 % der Postleitzahlen ausmachen (Tippfehler in den Daten zählen so nicht).
     pub fn aus_daten<'a>(plz: impl Iterator<Item = &'a str>) -> Vec<String> {
-        let mut n: BTreeMap<String, u64> = BTreeMap::new();
-        for p in plz {
-            if let Some(f) = plz_form(p) {
-                *n.entry(f).or_default() += 1;
-            }
+        let mut n = PlzZaehler::default();
+        plz.for_each(|p| n.zaehle(p));
+        n.formen()
+    }
+}
+
+/// Zählt die Formen nebenbei, während die Postleitzahlen ohnehin durchlaufen werden.
+#[derive(Default)]
+pub struct PlzZaehler(BTreeMap<String, u64>);
+
+impl PlzZaehler {
+    pub fn zaehle(&mut self, plz: &str) {
+        if let Some(f) = plz_form(plz) {
+            *self.0.entry(f).or_default() += 1;
         }
-        let gesamt: u64 = n.values().sum();
-        n.into_iter()
+    }
+
+    /// Siehe `PlzFormen::aus_daten`.
+    pub fn formen(self) -> Vec<String> {
+        let gesamt: u64 = self.0.values().sum();
+        self.0
+            .into_iter()
             .filter(|(_, k)| *k * 100 >= gesamt)
             .map(|(f, _)| f)
             .collect()

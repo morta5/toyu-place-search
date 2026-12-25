@@ -1,7 +1,6 @@
-use crate::{e7, phonetik_schluessel, trigramme, zelle, zellschluessel, FORMAT};
+use crate::{e7, phonetik_schluessel, trigramme, zelle, zellschluessel, Quelle, FORMAT};
 use anyhow::Result;
-use geo_core::{normalisiere_kompakt, normalisiere_strasse};
-use geo_merge::Bestand;
+use geo_core::{normalisiere_kompakt, normalisiere_strasse, postleitzahl::PlzZaehler};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -43,26 +42,57 @@ pub struct Meta {
     pub quellen: Vec<serde_json::Value>,
 }
 
-pub(crate) struct Zeichenkette {
-    pub(crate) daten: Vec<u8>,
+/// Datei, die beim Entstehen geschrieben wird (nichts davon wird gesammelt); ein Schreibfehler zeigt sich bei `fertig`.
+struct Ausgabe {
+    datei: BufWriter<File>,
+    laenge: u64,
+    fehler: Option<std::io::Error>,
 }
+
+impl Ausgabe {
+    fn neu(dir: &Path, name: &str) -> Result<Self> {
+        Ok(Ausgabe {
+            datei: BufWriter::new(File::create(dir.join(name))?),
+            laenge: 0,
+            fehler: None,
+        })
+    }
+
+    fn schreibe(&mut self, b: &[u8]) {
+        self.laenge += b.len() as u64;
+        if let Err(e) = self.datei.write_all(b) {
+            self.fehler.get_or_insert(e);
+        }
+    }
+
+    fn fertig(mut self) -> Result<()> {
+        if let Some(e) = self.fehler {
+            return Err(e.into());
+        }
+        self.datei.flush()?;
+        Ok(())
+    }
+}
+
+/// `strings.bin`: jede Zeichenkette wird angehängt und als (Anfang, Länge) verwiesen.
+pub(crate) struct Zeichenkette(Ausgabe);
 
 impl Zeichenkette {
     pub(crate) fn add(&mut self, s: &str) -> (u32, u32) {
-        let o = self.daten.len() as u32;
-        self.daten.extend_from_slice(s.as_bytes());
+        let o = self.0.laenge as u32;
+        self.0.schreibe(s.as_bytes());
         (o, s.len() as u32)
     }
 }
 
-fn u32s(v: &mut Vec<u8>, felder: &[u32]) {
+fn u32s(v: &mut Ausgabe, felder: &[u32]) {
     for f in felder {
-        v.extend_from_slice(&f.to_le_bytes());
+        v.schreibe(&f.to_le_bytes());
     }
 }
 
-fn i32s(v: &mut Vec<u8>, f: i32) {
-    v.extend_from_slice(&f.to_le_bytes());
+fn i32s(v: &mut Ausgabe, f: i32) {
+    v.schreibe(&f.to_le_bytes());
 }
 
 fn schreibe_datei(dir: &Path, name: &str, daten: &[u8]) -> Result<()> {
@@ -95,35 +125,34 @@ fn schreibe_postings(dir: &Path, basis: &str, mut map: BTreeMap<String, Vec<u32>
 fn schreibe_gitter(dir: &Path, name: &str, mut eintraege: Vec<(u64, u32)>) -> Result<()> {
     eintraege.sort_unstable();
     eintraege.dedup();
-    let mut b = Vec::with_capacity(eintraege.len() * 12);
+    let mut b = Ausgabe::neu(dir, name)?;
     for (z, id) in eintraege {
-        b.extend_from_slice(&z.to_le_bytes());
-        b.extend_from_slice(&id.to_le_bytes());
+        b.schreibe(&z.to_le_bytes());
+        b.schreibe(&id.to_le_bytes());
     }
-    schreibe_datei(dir, name, &b)
+    b.fertig()
 }
 
 /// Schreibt den Index nach `dir` (muss existieren). Der Aufrufer baut in ein Staging-Verzeichnis und benennt um.
-pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
+pub fn schreibe<Q: Quelle>(bestand: &Q, dir: &Path, mut meta: Meta) -> Result<Meta> {
     fs::create_dir_all(dir)?;
     anyhow::ensure!(meta.staaten.len() < 0xffff, "zu viele Staaten");
-    let mut text = Zeichenkette { daten: Vec::new() };
-    let mut st = Vec::with_capacity(bestand.strassen.len() * crate::STRASSE_B);
-    let mut ad = Vec::with_capacity(bestand.adressen.len() * crate::ADRESSE_B);
+    let strassen = bestand.strassen();
+    let ziele = bestand.ziele();
+    let mut text = Zeichenkette(Ausgabe::neu(dir, "strings.bin")?);
     let mut je_land: BTreeMap<String, u64> = BTreeMap::new();
     // Ziele zuerst: ihre Hilfstabellen werden vor den großen Straßentabellen wieder freigegeben (Spitze im Arbeitsspeicher)
-    crate::ziele::schreibe_ziele(dir, &bestand.ziele, &mut text)?;
+    crate::ziele::schreibe_ziele(dir, ziele, &mut text)?;
 
     // Adressen sind nach Straße sortiert (Vertrag von geo-merge)
-    let mut start = vec![0u32; bestand.strassen.len() + 1];
-    for a in &bestand.adressen {
+    let mut ad = Ausgabe::neu(dir, "adressen.tab")?;
+    let mut start = vec![0u32; strassen.len() + 1];
+    let mut adr_gitter: Vec<(u64, u32)> = Vec::new();
+    // je Staat ermittelt: die Form eines kleinen Landes ginge sonst neben den großen unter (Schwelle 1 %)
+    let mut plz_je_staat: BTreeMap<u16, PlzZaehler> = BTreeMap::new();
+    let mut n_adressen = 0u32;
+    bestand.je_adresse(&mut |a| {
         start[a.strasse as usize + 1] += 1;
-    }
-    for i in 0..bestand.strassen.len() {
-        start[i + 1] += start[i];
-    }
-    let mut adr_gitter = Vec::with_capacity(bestand.adressen.len());
-    for (i, a) in bestand.adressen.iter().enumerate() {
         let (ho, hl) = text.add(&a.hausnummer);
         let (po, pl) = a.plz.as_deref().map_or((0, 0), |p| text.add(p));
         let (lat, lon) = (e7(a.lat), e7(a.lon));
@@ -141,17 +170,28 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
             ],
         );
         let (la, lo) = zelle(lat, lon);
-        adr_gitter.push((zellschluessel(la, lo), i as u32));
+        adr_gitter.push((zellschluessel(la, lo), n_adressen));
+        n_adressen += 1;
         *je_land
             .entry(a.land.map_or("?", |l| l.kuerzel()).to_string())
             .or_default() += 1;
+        let zaehler = plz_je_staat.entry(a.staat).or_default();
+        if let Some(p) = a.plz.as_deref() {
+            zaehler.zaehle(p);
+        }
+    })?;
+    ad.fertig()?;
+    for i in 0..strassen.len() {
+        start[i + 1] += start[i];
     }
+    schreibe_gitter(dir, "grid_adressen.bin", adr_gitter)?;
 
     let mut namen: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut tri: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut pho: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut orte: BTreeMap<String, u64> = BTreeMap::new();
-    for (i, s) in bestand.strassen.iter().enumerate() {
+    let mut st = Ausgabe::neu(dir, "strassen.tab")?;
+    for (i, s) in strassen.iter().enumerate() {
         let id = i as u32;
         let (no, nl) = text.add(&s.name);
         let (oo, ol) = text.add(&s.ort);
@@ -178,12 +218,17 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
         }
         *orte.entry(normalisiere_kompakt(&s.ort)).or_default() += 1;
     }
+    st.fertig()?;
+    drop(start);
 
-    let mut ab = Vec::with_capacity(bestand.abschnitte.len() * crate::ABSCHNITT_B);
-    let mut punkte = Vec::new();
+    let mut ab = Ausgabe::neu(dir, "abschnitte.tab")?;
+    let mut punkte = Ausgabe::neu(dir, "punkte.bin")?;
     let mut seg_gitter = Vec::new();
     let mut n_punkte = 0u32;
-    for (i, a) in bestand.abschnitte.iter().enumerate() {
+    let mut n_abschnitte = 0u32;
+    bestand.je_abschnitt(&mut |a| {
+        let i = n_abschnitte;
+        n_abschnitte += 1;
         let (ho, hl) = text.add(&a.highway);
         // Bits 0-1: Einbahn (0 nein, 1 vor, 2 zurück, 3 wechselnd), Bit 2: öffentlich
         let flags = a.einbahn.code() | u32::from(a.oeffentlich) << 2;
@@ -224,22 +269,19 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
         }
         zellen.sort_unstable();
         zellen.dedup();
-        seg_gitter.extend(zellen.into_iter().map(|(la, lo)| (zellschluessel(la, lo), i as u32)));
+        seg_gitter.extend(zellen.into_iter().map(|(la, lo)| (zellschluessel(la, lo), i)));
         n_punkte += a.punkte.len() as u32;
-    }
+    })?;
+    ab.fertig()?;
+    punkte.fertig()?;
+    schreibe_gitter(dir, "grid_abschnitte.bin", seg_gitter)?;
 
     // Verweise haben 32 Bit: darüber hinaus wäre der Index still kaputt
     anyhow::ensure!(
-        u32::try_from(text.daten.len()).is_ok(),
+        u32::try_from(text.0.laenge).is_ok(),
         "Zeichenketten über 4 GiB: Bestand in mehrere Indizes teilen"
     );
-    schreibe_datei(dir, "strings.bin", &text.daten)?;
-    schreibe_datei(dir, "strassen.tab", &st)?;
-    schreibe_datei(dir, "adressen.tab", &ad)?;
-    schreibe_datei(dir, "abschnitte.tab", &ab)?;
-    schreibe_datei(dir, "punkte.bin", &punkte)?;
-    schreibe_gitter(dir, "grid_adressen.bin", adr_gitter)?;
-    schreibe_gitter(dir, "grid_abschnitte.bin", seg_gitter)?;
+    text.0.fertig()?;
     schreibe_postings(dir, "namen", namen)?;
     schreibe_postings(dir, "trigramm", tri)?;
     schreibe_postings(dir, "phonetik", pho)?;
@@ -250,32 +292,14 @@ pub fn schreibe(bestand: &Bestand, dir: &Path, mut meta: Meta) -> Result<Meta> {
     orte_fst.finish()?;
 
     meta.format = FORMAT;
-    // je Staat ermittelt: die Form eines kleinen Landes ginge sonst neben den großen unter (Schwelle 1 %)
-    let mut formen = std::collections::BTreeSet::new();
-    for staat in bestand
-        .adressen
-        .iter()
-        .map(|a| a.staat)
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        let plz = bestand
-            .adressen
-            .iter()
-            .filter(|a| a.staat == staat)
-            .filter_map(|a| a.plz.as_deref());
-        formen.extend(geo_core::postleitzahl::PlzFormen::aus_daten(plz));
-    }
+    let formen: std::collections::BTreeSet<String> = plz_je_staat.into_values().flat_map(PlzZaehler::formen).collect();
     meta.plz_formen = formen.into_iter().collect();
-    meta.strassen = bestand.strassen.len() as u64;
-    meta.adressen = bestand.adressen.len() as u64;
-    meta.abschnitte = bestand.abschnitte.len() as u64;
+    meta.strassen = strassen.len() as u64;
+    meta.adressen = u64::from(n_adressen);
+    meta.abschnitte = u64::from(n_abschnitte);
     meta.orte = orte.len() as u64;
-    meta.ziele = bestand.ziele.len() as u64;
-    meta.halte = bestand
-        .ziele
-        .iter()
-        .filter(|z| z.art == geo_core::ZielArt::Halt)
-        .count() as u64;
+    meta.ziele = ziele.len() as u64;
+    meta.halte = ziele.iter().filter(|z| z.art == geo_core::ZielArt::Halt).count() as u64;
     meta.pois = meta.ziele - meta.halte;
     meta.adressen_je_land = je_land;
     schreibe_datei(dir, "meta.json", &serde_json::to_vec_pretty(&meta)?)?;

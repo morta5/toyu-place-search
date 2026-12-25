@@ -163,6 +163,14 @@ fn meta_neu(release: &str, quellen: &[QuellenInfo]) -> Result<Meta> {
 
 /// Staat in die Angaben des Index: `GEO_STAAT` ("AT:Österreich", für Teilauszüge ohne Staatsgrenze) vor der erkannten Grenze;
 /// Daten mit Bundesländern sind Deutschland.
+/// `GEO_STAAT="CC:Name"` überschreibt den erkannten Staat.
+fn staat_vorgabe() -> Option<(String, String)> {
+    std::env::var("GEO_STAAT").ok().and_then(|v| {
+        v.split_once(':')
+            .map(|(c, n)| (c.trim().to_string(), n.trim().to_string()))
+    })
+}
+
 fn setze_staat(
     meta: &mut Meta,
     bestand: &mut geo_merge::Bestand,
@@ -170,10 +178,7 @@ fn setze_staat(
     staaten: Vec<(String, String)>,
     bundeslaender: bool,
 ) {
-    let vorgabe = std::env::var("GEO_STAAT").ok().and_then(|v| {
-        v.split_once(':')
-            .map(|(c, n)| (c.trim().to_string(), n.trim().to_string()))
-    });
+    let vorgabe = staat_vorgabe();
     // ein Auszug mit mehreren Staaten (Kontinent, Planet): jeder Satz behält seinen
     if vorgabe.is_none() && erkannt.is_none() && staaten.len() > 1 {
         meta.staaten = staaten;
@@ -282,13 +287,9 @@ pub fn bauen_je_land(eingaben: &[LandEingabe], zhv: Option<&Path>, ziel: &Path, 
     let mut stat = ZielStatistik::default();
     let mut ram: Vec<(String, u64)> = Vec::new();
     let mut quellen = Vec::new();
-    let mut gesamt = geo_merge::Bestand {
-        strassen: vec![],
-        adressen: vec![],
-        abschnitte: vec![],
-        ziele: vec![],
-        protokoll: Default::default(),
-    };
+    // Adressen und Abschnitte der fertigen Länder liegen auf der Platte, nicht im Arbeitsspeicher
+    let mut gesamt = geo_index::Ausgelagert::neu(&ziel.with_extension("ablage"))?;
+    let mut protokoll = geo_merge::Protokoll::default();
     let mut osm_summe = geo_osm::Zaehler::default();
     let mut zuordnung: Vec<(String, u64, u64, u64)> = Vec::new();
     let halte = lese_haltestellen(zhv, &mut quellen, &mut stat)?;
@@ -321,29 +322,25 @@ pub fn bauen_je_land(eingaben: &[LandEingabe], zhv: Option<&Path>, ziel: &Path, 
         stat.pois += pois.len() as u64;
         gesamt.ziele.extend(pois);
         a.retain(|k| k.land.map_or(true, |l| l == e.land));
-        let teil = geo_merge::zusammenfuehren(a, osm.adressen, osm.segmente);
-        let versatz = gesamt.strassen.len() as u32;
-        gesamt.strassen.extend(teil.strassen);
-        gesamt.adressen.extend(teil.adressen.into_iter().map(|mut x| {
-            x.strasse += versatz;
-            x
-        }));
-        gesamt.abschnitte.extend(teil.abschnitte.into_iter().map(|mut x| {
-            x.strasse += versatz;
-            x
-        }));
-        gesamt.protokoll.addiere(teil.protokoll);
+        let mut teil = geo_merge::zusammenfuehren(a, osm.adressen, osm.segmente);
+        // ein Staat (Deutschland): keine Staatsnummern je Satz
+        teil.strassen.iter_mut().for_each(|x| x.staat = 0);
+        teil.adressen.iter_mut().for_each(|x| x.staat = 0);
+        protokoll.addiere(std::mem::take(&mut teil.protokoll));
+        gesamt.anhaengen(teil)?;
         ram.push((format!("land_{}", e.land.kuerzel()), spitzen_ram_mb().unwrap_or(0)));
     }
     gesamt.ziele.extend(halte);
+    gesamt.ziele.iter_mut().for_each(|x| x.staat = 0);
     let mut meta = meta_neu(release, &quellen)?;
-    setze_staat(&mut meta, &mut gesamt, None, vec![], true);
+    let (code, name) = staat_vorgabe().unwrap_or_else(|| ("DE".into(), "Deutschland".into()));
+    (meta.staat_code, meta.staat_name) = (code, name);
     let meta = geo_index::schreibe(&gesamt, ziel, meta)?;
     ram.push(("index_schreiben".into(), spitzen_ram_mb().unwrap_or(0)));
     Ok(BauErgebnis {
         meta,
         osm: osm_summe,
-        merge: gesamt.protokoll,
+        merge: protokoll,
         quellen,
         dauer_sekunden: start.elapsed().as_secs_f64(),
         spitzen_ram_mb: spitzen_ram_mb(),

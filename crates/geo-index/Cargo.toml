@@ -13,3 +13,7 @@ memmap2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+geo-core = { path = "../geo-core" }
+tempfile.workspace = true

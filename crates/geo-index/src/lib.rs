@@ -5,10 +5,12 @@
 //! `abschnitte.tab` (40 B), `punkte.bin` (i32-Paare, 1e-7 Grad), `namen|trigramm|phonetik|orte.fst` mit
 //! `*.post` (Anzahl + Kennungen), `grid_adressen.bin` und `grid_abschnitte.bin` (12 B: Zelle u64, Kennung u32).
 
+mod ablage;
 mod bauen;
 mod lesen;
 mod ziele;
 
+pub use ablage::{Ausgelagert, Quelle};
 pub use bauen::{schreibe, Meta};
 pub use lesen::{AbschnittRef, AdresseRef, Index, StrasseRef};
 pub use ziele::{ziel_schluessel, ZielRef};

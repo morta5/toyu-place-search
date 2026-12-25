@@ -506,6 +506,7 @@ dependencies = [
  "memmap2 0.9.12",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

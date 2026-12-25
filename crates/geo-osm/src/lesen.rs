@@ -459,6 +459,7 @@ pub fn lese_pbf(pfad: &Path) -> Result<Ergebnis> {
             });
         }
     })?;
+    drop(knoten); // die Koordinaten aller Knoten (bei großen Ländern über 1 GB) braucht ab hier niemand mehr
 
     // Relationen als Fläche: Mitte der Außenringe (nur die Ringe, deren Lage bekannt ist)
     for (poi, aussen) in poi_rels {
