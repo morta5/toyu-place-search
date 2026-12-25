@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const MAX_ABSTAND_MELDUNG_M: f64 = 50.0;
+/// Nennungstexte der eigenen Einträge (die Straßengeometrie stammt aus OpenStreetMap, ODbL).
+const NENNUNG_MESSUNG: &str = "Fahrzeugmessungen · © OpenStreetMap-Mitwirkende";
+const NENNUNG_MELDUNG: &str = "Meldung von Verkehrsteilnehmern";
 /// Höchstens so viele Meldungen des Verkehrsdienstes je Antwort (Sperrungen und Schweres stehen dort zuerst).
 const MAX_FREMDE: usize = 1500;
 
@@ -67,6 +70,7 @@ fn stau_feature(s: &Stau) -> Value {
             "current_speed": s.aktuell_mps,
             "congestion_ratio": s.verhaeltnis,
             "severity": if s.verhaeltnis < 0.4 { "heavy" } else { "moderate" },
+            "attribution": NENNUNG_MESSUNG,
         },
     })
 }
@@ -79,6 +83,7 @@ fn meldung_feature(m: &Meldung) -> Value {
             "id": m.id, "edge_id": m.way_id, "type": m.art, "reported_at": m.gemeldet_ms,
             "last_acknowledged_at": m.letzte_bestaetigung_ms, "acknowledgements": m.bestaetigungen,
             "dismissals": m.ablehnungen, "bearing": m.peilung, "severity": "incident",
+            "attribution": NENNUNG_MELDUNG,
         },
     })
 }

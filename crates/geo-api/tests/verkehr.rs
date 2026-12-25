@@ -382,3 +382,17 @@ async fn zustand_ueberlebt_den_neustart_ueber_eine_datei() {
     std::fs::write(&datei, "{kaputt").unwrap();
     assert_eq!(neu().zustand_laden(&datei), (0, 0));
 }
+
+/// Die Karten nennen nur, was die Quelle schickt: jeder Eintrag der Verkehrslage braucht seinen Nennungstext.
+#[tokio::test]
+async fn jeder_eintrag_der_verkehrslage_nennt_seine_herkunft() {
+    let app = testapp();
+    let (s, _) = melde(&app, None, MELDUNG).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, v) = get(&app, "/traffic/incidents").await;
+    let eintraege = v["features"].as_array().unwrap();
+    assert!(!eintraege.is_empty());
+    for e in eintraege {
+        assert!(!e["properties"]["attribution"].as_str().unwrap_or("").is_empty(), "{e}");
+    }
+}
