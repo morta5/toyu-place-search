@@ -57,6 +57,9 @@ pub struct Valhalla {
     url: String,
     costing: String,
     agent: ureq::Agent,
+    /// Gewicht der Strecke gegenüber der Zeit (Valhalla `use_distance`), nur für Antworten in GraphHopper-Form
+    gh_distanz: f64,
+    mit_distanz: bool,
 }
 
 /// Sprache der Anfrage: "de" -> "de-DE" (wie `ValhallaClient.anfrage`).
@@ -80,6 +83,22 @@ impl Valhalla {
             url: url.trim_end_matches('/').to_string(),
             costing: costing.to_string(),
             agent,
+            gh_distanz: 0.0,
+            mit_distanz: false,
+        }
+    }
+
+    /// GraphHopper rechnet nicht rein nach Zeit; seine Aufrufer (Fahrpreise) sollen ähnliche Strecken bekommen. 0 = aus.
+    pub fn mit_gh_distanz(mut self, gewicht: f64) -> Valhalla {
+        self.gh_distanz = gewicht.clamp(0.0, 1.0);
+        self
+    }
+
+    /// Variante für Anfragen in GraphHopper-Form.
+    pub fn fuer_graphhopper(&self) -> Valhalla {
+        Valhalla {
+            mit_distanz: true,
+            ..self.clone()
         }
     }
 
@@ -102,6 +121,9 @@ impl Valhalla {
             if modus == Modus::Kuerzeste {
                 kosten["shortest"] = json!(true);
             }
+        }
+        if self.mit_distanz && self.gh_distanz > 0.0 && modus != Modus::Kuerzeste {
+            anfrage["costing_options"][self.costing.as_str()]["use_distance"] = json!(self.gh_distanz);
         }
         anfrage
     }

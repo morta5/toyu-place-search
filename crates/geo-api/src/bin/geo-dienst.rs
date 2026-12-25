@@ -131,7 +131,10 @@ async fn main() -> Result<()> {
         let timeout = umgebung("GEO_VALHALLA_TIMEOUT_MS")
             .map_or(Ok(5000), |v| v.parse::<u64>())
             .context("GEO_VALHALLA_TIMEOUT_MS keine Zahl")?;
-        state = state.mit_routing(geo_routing::Valhalla::neu(&url, &costing, timeout));
+        let gh_distanz = umgebung("GEO_GH_DISTANZ")
+            .map_or(Ok(0.0), |v| v.parse::<f64>())
+            .context("GEO_GH_DISTANZ keine Zahl")?;
+        state = state.mit_routing(geo_routing::Valhalla::neu(&url, &costing, timeout).mit_gh_distanz(gh_distanz));
     }
 
     // Vollsperrungen des Verkehrsdienstes: jede Route meidet sie

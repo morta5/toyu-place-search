@@ -125,6 +125,18 @@ pub fn testapp_offen(auth: geo_auth::Auth) -> Testapp {
     }
 }
 
+pub fn testapp_gh_distanz(valhalla_url: &str, gewicht: f64) -> Testapp {
+    let dir = tempfile::tempdir().unwrap();
+    geo_bau::teststadt_bauen(dir.path()).unwrap();
+    let index = geo_index::Index::open(&dir.path().join("index")).unwrap();
+    let state = geo_api::AppState::neu(index, geo_auth::Auth::aus(), Some(dir.path().join("index")), vec![])
+        .mit_routing(geo_routing::Valhalla::neu(valhalla_url, "taxi", 5000).mit_gh_distanz(gewicht));
+    Testapp {
+        router: geo_api::app(state),
+        _dir: dir,
+    }
+}
+
 /// Dienst mit dem Kieler Index (Straßen, Adressen, Orte von Interesse, Haltestellen) und abgeschalteter Anmeldung.
 pub fn testapp_kiel() -> Testapp {
     let dir = tempfile::tempdir().unwrap();

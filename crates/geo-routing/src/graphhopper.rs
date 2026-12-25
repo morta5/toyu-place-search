@@ -66,6 +66,10 @@ pub fn zu_graphhopper(osrm: &Value, o: GhOptionen) -> Value {
         "distance": route["distance"].as_f64().unwrap_or(0.0),
         "weight": route["weight"].as_f64().unwrap_or(dauer_s),
         "time": (dauer_s * 1000.0).round() as i64,
+        // Felder des Altdienstes ohne Höhendaten und Zusatzangaben
+        "ascend": 0.0,
+        "descend": 0.0,
+        "details": {},
         "transfers": 0,
         "legs": [],
         "points_encoded": o.points_encoded,

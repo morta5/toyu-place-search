@@ -231,6 +231,11 @@ async fn berechne(s: Arc<AppState>, a: Anfrage) -> Response {
         )
             .into_response();
     };
+    let valhalla = if a.graphhopper {
+        valhalla.fuer_graphhopper()
+    } else {
+        valhalla
+    };
     let start = Instant::now();
     let (punkte, locale, modus) = (a.punkte.clone(), a.locale.clone(), a.modus);
     let sperren = sperren(&s);
