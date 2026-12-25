@@ -134,6 +134,15 @@ async fn main() -> Result<()> {
         state = state.mit_routing(geo_routing::Valhalla::neu(&url, &costing, timeout));
     }
 
+    // Vollsperrungen des Verkehrsdienstes: jede Route meidet sie
+    if let Some(url) = umgebung("GEO_SPERREN_URL") {
+        geo_routing::fremdsperren::starte_abruf(url);
+    }
+
+    if umgebung("GEO_MELDEN_OFFEN").as_deref() == Some("1") {
+        state = state.mit_offenen_meldungen();
+    }
+
     // Telemetrie: kein Rückfallschlüssel. Ohne GEO_JWT_SECRET (mindestens 16 Zeichen) startet der Dienst nicht,
     // außer die Telemetrie ist ausdrücklich abgeschaltet (GEO_TELEMETRIE=aus; /telemetry/ws antwortet dann 503).
     match umgebung("GEO_JWT_SECRET") {

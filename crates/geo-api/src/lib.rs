@@ -66,6 +66,8 @@ pub struct AppState {
     pub(crate) ip_datenbank: Option<standort::IpDatenbank>,
     pub(crate) verkehr: geo_verkehr::Verkehr,
     pub(crate) jwt_schluessel: Option<Vec<u8>>,
+    /// Meldungen und Bestätigungen ohne Schlüssel (`GEO_MELDEN_OFFEN`)
+    pub(crate) melden_offen: bool,
     pub(crate) start: Instant,
     pub(crate) anfragen: AtomicU64,
     pub(crate) antworten_2xx: AtomicU64,
@@ -90,6 +92,7 @@ impl AppState {
             ip_datenbank: None,
             verkehr: geo_verkehr::Verkehr::default(),
             jwt_schluessel: None,
+            melden_offen: false,
             start: Instant::now(),
             anfragen: AtomicU64::new(0),
             antworten_2xx: AtomicU64::new(0),
@@ -111,6 +114,12 @@ impl AppState {
         Arc::get_mut(&mut self)
             .expect("vor dem Start noch allein")
             .jwt_schluessel = Some(schluessel.as_bytes().to_vec());
+        self
+    }
+
+    /// Verkehrsmeldungen und Bestätigungen ohne Schlüssel annehmen (Apps, die keinen haben); eng begrenzt je Adresse.
+    pub fn mit_offenen_meldungen(mut self: Arc<Self>) -> Arc<Self> {
+        Arc::get_mut(&mut self).expect("vor dem Start noch allein").melden_offen = true;
         self
     }
 

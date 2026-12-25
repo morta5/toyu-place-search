@@ -614,7 +614,7 @@ async fn route_eingabepruefung() {
         "/route".to_string(),
         "/route?point=54.32,10.11".to_string(),
         format!("/route?{viele}"),
-        "/route?point=48.85,2.35&point=54.32,10.11".to_string(),
+        "/route?point=95,2.35&point=54.32,10.11".to_string(),
         "/route?point=abc&point=54.32,10.11".to_string(),
         "/route?point=NaN,10&point=54,10".to_string(),
         format!("/route?{KISTE}&locale=de%00"),

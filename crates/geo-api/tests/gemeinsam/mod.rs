@@ -113,6 +113,18 @@ pub fn testapp_routing(valhalla_url: &str) -> Testapp {
     }
 }
 
+/// Wie `testapp_mit`, aber Meldungen ohne Schlüssel (`GEO_MELDEN_OFFEN`).
+pub fn testapp_offen(auth: geo_auth::Auth) -> Testapp {
+    let dir = tempfile::tempdir().unwrap();
+    geo_bau::teststadt_bauen(dir.path()).unwrap();
+    let index = geo_index::Index::open(&dir.path().join("index")).unwrap();
+    let state = geo_api::AppState::neu(index, auth, Some(dir.path().join("index")), vec![]).mit_offenen_meldungen();
+    Testapp {
+        router: geo_api::app(state),
+        _dir: dir,
+    }
+}
+
 /// Dienst mit dem Kieler Index (Straßen, Adressen, Orte von Interesse, Haltestellen) und abgeschalteter Anmeldung.
 pub fn testapp_kiel() -> Testapp {
     let dir = tempfile::tempdir().unwrap();

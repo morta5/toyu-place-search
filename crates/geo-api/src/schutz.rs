@@ -29,6 +29,18 @@ pub fn ist_offen(methode: &Method, pfad: &str) -> bool {
         || (lesen && (pfad == "/gh/route" || pfad == "/traffic/incidents" || pfad == "/traffic/incidents/reports"))
 }
 
+/// Anfragen je Minute und Adresse für Meldungen ohne Schlüssel.
+const MELDUNGEN_JE_MINUTE: u32 = 30;
+
+fn ist_meldung(methode: &Method, pfad: &str) -> bool {
+    *methode == Method::POST
+        && (pfad == "/traffic/incidents/report"
+            || pfad
+                .strip_prefix("/traffic/incidents/")
+                .and_then(|r| r.strip_suffix("/verify"))
+                .is_some_and(|id| !id.is_empty() && !id.contains('/')))
+}
+
 /// Welches Recht ein Pfad verlangt; `None` = ohne API-Schlüssel erreichbar (Gesundheit, offene Lese-Pfade, Telemetrie mit JWT).
 /// Schreibende Pfade (`/traffic/incidents/report`, `.../verify`) verlangen `traffic:write`.
 pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
@@ -124,7 +136,9 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
         .filter(|_| methode == Method::OPTIONS)
         .and_then(|v| Method::from_bytes(v.as_bytes()).ok())
         .unwrap_or_else(|| methode.clone());
-    let offen = ist_offen(&gemeint, &pfad);
+    // wer einen Schlüssel nennt, wird auch bei offenen Meldungen mit ihm geprüft
+    let freie_meldung = state.melden_offen && ist_meldung(&gemeint, &pfad) && schluessel_aus_kopf(&req).is_none();
+    let offen = freie_meldung || ist_offen(&gemeint, &pfad);
     let cors = origin.as_deref().and_then(|o| cors_erlaubt(&state, o, offen));
     // offene Pfade erlauben wie die alte Adresssuche jede angekündigte Kopfzeile (ohne Cookies)
     let angekuendigt = req
@@ -137,12 +151,17 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
     let mut antwort = if methode == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
     } else {
-        let zu_viele = offen
-            && !state.auth.begrenze(
-                &client_adresse(&state, &req),
-                state.offene_rate,
-                state.start.elapsed().as_secs_f64(),
-            );
+        let jetzt = state.start.elapsed().as_secs_f64();
+        let zu_viele = (offen
+            && !state
+                .auth
+                .begrenze(&client_adresse(&state, &req), state.offene_rate, jetzt))
+            || (freie_meldung
+                && !state.auth.begrenze(
+                    &format!("melden:{}", client_adresse(&state, &req)),
+                    MELDUNGEN_JE_MINUTE,
+                    jetzt,
+                ));
         // auf offenen Pfaden ist ein Schlüssel freiwillig; wird einer genannt, gelten seine Herkunft und seine Rate
         let abgelehnt = schluessel_aus_kopf(&req)
             .filter(|k| offen && k.starts_with("geo_"))
@@ -152,7 +171,7 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
                     .auth
                     .pruefe_offen(&k, origin.as_deref(), state.start.elapsed().as_secs_f64(), unix)
             });
-        let entscheidung = match benoetigtes_recht(&methode, &pfad) {
+        let entscheidung = match benoetigtes_recht(&methode, &pfad).filter(|_| !freie_meldung) {
             None => None,
             Some(recht) => {
                 let jetzt = state.start.elapsed().as_secs_f64();

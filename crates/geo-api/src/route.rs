@@ -14,8 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use geo_core::in_deutschland;
-use geo_routing::{zu_graphhopper, GhOptionen, RouteFehler};
+use geo_routing::{zu_graphhopper, GhOptionen, Modus, RouteFehler, Sperre};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Instant};
 
@@ -26,6 +25,7 @@ struct Anfrage {
     punkte: Vec<(f64, f64)>,
     locale: String,
     profile: String,
+    modus: Modus,
     graphhopper: bool,
     opt: GhOptionen,
 }
@@ -43,10 +43,32 @@ fn format_wahl(format: Option<&str>, profile_ausdruecklich_car: bool, gh_paramet
     }
 }
 
+/// `optimize=shortest` (immer ohne Verkehr) oder `traffic=false`; ohne Angabe die schnellste Route mit Verkehr.
+fn modus(optimize: Option<&str>, verkehr: bool) -> Result<Modus, ()> {
+    match optimize {
+        Some("shortest") => Ok(Modus::Kuerzeste),
+        None | Some("" | "fastest") if verkehr => Ok(Modus::MitVerkehr),
+        None | Some("" | "fastest") => Ok(Modus::OhneVerkehr),
+        Some(_) => Err(()),
+    }
+}
+
+/// Die Antwort nennt, was gerechnet wurde; ohne Angabe bleibt sie wie bisher.
+fn mit_modus(mut antwort: Value, modus: Modus) -> Value {
+    if modus != Modus::MitVerkehr {
+        antwort["traffic"] = json!(false);
+    }
+    if modus == Modus::Kuerzeste {
+        antwort["optimize"] = json!("shortest");
+    }
+    antwort
+}
+
+/// Nur gültige Koordinaten; welche Länder gehen, bestimmt der Kartenauszug (was er nicht kennt, meldet `NoSegment`).
 fn pruefe_punkt(p: (f64, f64), fehler: &mut Vec<Value>, wo: &str) -> bool {
-    let ok = in_deutschland(p.0, p.1);
+    let ok = (-90.0..=90.0).contains(&p.0) && (-180.0..=180.0).contains(&p.1);
     if !ok {
-        fehler.push(json!({"loc": [wo, "point"], "msg": "Koordinate ist ungültig oder liegt außerhalb von Deutschland", "type": "value_error"}));
+        fehler.push(json!({"loc": [wo, "point"], "msg": "Koordinate ist ungültig", "type": "value_error"}));
     }
     ok
 }
@@ -72,6 +94,8 @@ fn aus_get(q: Option<&str>, erzwinge_gh: bool) -> Result<Anfrage, Ungueltig> {
     let locale = p.text_opt("locale", 16).unwrap_or_else(|| "de".into());
     let profile = p.text_opt("profile", 32);
     let format = p.text_opt("format", 16);
+    let verkehr = p.wahrheit("traffic", true);
+    let optimize = p.text_opt("optimize", 16);
     let opt = GhOptionen {
         points_encoded: p.wahrheit("points_encoded", true),
         calc_points: p.wahrheit("calc_points", true),
@@ -91,6 +115,10 @@ fn aus_get(q: Option<&str>, erzwinge_gh: bool) -> Result<Anfrage, Ungueltig> {
             false
         }
     };
+    let modus = modus(optimize.as_deref(), verkehr).unwrap_or_else(|()| {
+        fehler.push(json!({"loc": ["query", "optimize"], "msg": "optimize muss shortest oder fastest sein", "type": "value_error"}));
+        Modus::default()
+    });
     if let Err(Ungueltig(mut f)) = p.fertig() {
         fehler.append(&mut f);
     }
@@ -101,6 +129,7 @@ fn aus_get(q: Option<&str>, erzwinge_gh: bool) -> Result<Anfrage, Ungueltig> {
         punkte,
         locale,
         profile: profile.unwrap_or_else(|| "taxi_car".into()),
+        modus,
         graphhopper: gh,
         opt,
     })
@@ -147,6 +176,8 @@ fn aus_body(b: &Bytes) -> Result<Anfrage, Ungueltig> {
         punkte,
         locale,
         profile,
+        modus: modus(v["optimize"].as_str(), b("traffic", true))
+            .map_err(|()| fehl("optimize muss shortest oder fastest sein"))?,
         graphhopper: gh,
         opt: GhOptionen {
             points_encoded: b("points_encoded", true),
@@ -155,6 +186,27 @@ fn aus_body(b: &Bytes) -> Result<Anfrage, Ungueltig> {
             dauer_ms: 0,
         },
     })
+}
+
+/// Die gemeldeten, noch gültigen Vollsperrungen.
+fn sperren(s: &AppState) -> Vec<Sperre> {
+    let jetzt = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    s.verkehr
+        .meldungen(jetzt)
+        .into_iter()
+        .filter(|m| {
+            let art = m.art.to_lowercase();
+            ["sperr", "closure", "closed"].iter().any(|w| art.contains(w))
+        })
+        .map(|m| Sperre {
+            lat: m.lat,
+            lon: m.lon,
+            peilung: m.peilung,
+        })
+        .chain(geo_routing::fremdsperren::alle())
+        .collect()
 }
 
 async fn berechne(s: Arc<AppState>, a: Anfrage) -> Response {
@@ -180,20 +232,32 @@ async fn berechne(s: Arc<AppState>, a: Anfrage) -> Response {
             .into_response();
     };
     let start = Instant::now();
-    let (punkte, locale) = (a.punkte.clone(), a.locale.clone());
-    let ergebnis = tokio::task::spawn_blocking(move || valhalla.route(&punkte, &locale)).await;
+    let (punkte, locale, modus) = (a.punkte.clone(), a.locale.clone(), a.modus);
+    let sperren = sperren(&s);
+    let ergebnis =
+        tokio::task::spawn_blocking(move || valhalla.route_um_sperren(&punkte, &locale, modus, &sperren)).await;
     match ergebnis {
         Ok(Ok(osrm)) if a.graphhopper => {
             let opt = GhOptionen {
                 dauer_ms: start.elapsed().as_millis() as u64,
                 ..a.opt
             };
-            Json(zu_graphhopper(&osrm, opt)).into_response()
+            Json(mit_modus(zu_graphhopper(&osrm, opt), a.modus)).into_response()
         }
-        Ok(Ok(osrm)) => Json(osrm).into_response(),
+        Ok(Ok(osrm)) => Json(mit_modus(osrm, a.modus)).into_response(),
         Ok(Err(RouteFehler::KeineRoute(m))) => {
             (StatusCode::BAD_REQUEST, Json(json!({"code": "NoRoute", "message": m}))).into_response()
         }
+        Ok(Err(RouteFehler::NichtAbgedeckt { punkt, meter })) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "code": "NoSegment",
+                "message": format!("Punkt {} liegt außerhalb des Kartengebiets oder zu weit von einer befahrbaren Straße.", punkt + 1),
+                "waypoint_index": punkt,
+                "distance": meter,
+            })),
+        )
+            .into_response(),
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
             [(header::RETRY_AFTER, "5")],

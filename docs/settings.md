@@ -29,6 +29,7 @@ Settings are environment variables: with Docker `-e NAME=value`. All are optiona
 | Name | What it does | Default | Example |
 |---|---|---|---|
 | `GEO_BIND` | Address and port to listen on. | `0.0.0.0:8001` in the image | `127.0.0.1:9000` |
+| `GEO_MELDEN_OFFEN` | `1`: traffic reports and confirmations are accepted without a key (30 per minute and address). | off | `1` |
 | `GEO_OPEN_RATE` | Requests per minute one visitor may send without a key. | `1200` | `300` |
 | `GEO_TRUST_PROXY` | `1`: take the visitor's internet address from your web server in front (header `X-Forwarded-For`). | off | `1` |
 | `GEO_CORS_ORIGINS` | Websites (comma separated) whose pages may use the protected requests from a browser. Search requests are open to all. | none | `https://www.example.org` |
