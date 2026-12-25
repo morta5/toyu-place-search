@@ -34,4 +34,10 @@ async fn nahe_fremde_meldungen_stehen_in_der_verkehrslage() {
         2,
         "der letzte Stand gilt weiter"
     );
+
+    // ohne Ausschnitt (ältere Apps) keine fremden Einträge; wer den ganzen Bestand will, sagt es
+    let (_, v) = get(&app, "/traffic/incidents").await;
+    assert_eq!(v["features"].as_array().unwrap().len(), 0);
+    let (_, v) = get(&app, "/traffic/incidents?quellen=alle").await;
+    assert_eq!(v["features"].as_array().unwrap().len(), 3);
 }

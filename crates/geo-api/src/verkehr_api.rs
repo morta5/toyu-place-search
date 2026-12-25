@@ -24,6 +24,8 @@ const NENNUNG_MESSUNG: &str = "Fahrzeugmessungen · © OpenStreetMap-Mitwirkende
 const NENNUNG_MELDUNG: &str = "Meldung von Verkehrsteilnehmern";
 /// Höchstens so viele Meldungen des Verkehrsdienstes je Antwort (Sperrungen und Schweres stehen dort zuerst).
 const MAX_FREMDE: usize = 1500;
+/// Obergrenze für den ganzen Bestand (`quellen=alle`).
+const MAX_BESTAND: usize = 10_000;
 
 fn fehler422(loc: &str, msg: &str) -> Ungueltig {
     Ungueltig(vec![json!({"loc": ["body", loc], "msg": msg, "type": "value_error"})])
@@ -93,6 +95,7 @@ pub async fn liste(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
     let lat = p.zahl_opt("lat", -90.0, 90.0);
     let lon = p.zahl_opt("lon", -180.0, 180.0);
     let radius = p.zahl_opt("radius", 1.0, 100_000.0).unwrap_or(10_000.0);
+    let alle = p.text_opt("quellen", 8).is_some_and(|q| q == "alle");
     p.fertig()?;
     let mitte = lat.zip(lon);
     let nah = |la: f64, lo: f64| mitte.map_or(true, |(a, b)| haversine_km(a, b, la, lo) * 1000.0 <= radius);
@@ -111,11 +114,18 @@ pub async fn liste(State(s): State<Arc<AppState>>, RawQuery(q): RawQuery) -> Res
             .filter(|m| nah(m.lat, m.lon))
             .map(meldung_feature),
     );
+    // Meldungen des Verkehrsdienstes nur für den Ausschnitt oder auf Wunsch (`quellen=alle`): ältere Apps fragen ohne Ausschnitt
+    // und bekämen sonst jede Minute den Bestand des ganzen Landes.
+    let hoechstens = match (mitte, alle) {
+        (Some(_), _) => MAX_FREMDE,
+        (None, true) => MAX_BESTAND,
+        (None, false) => 0,
+    };
     features.extend(
         geo_routing::fremdmeldungen::alle()
             .iter()
             .filter(|f| geo_routing::fremdmeldungen::punkte(f).any(|(la, lo)| nah(la, lo)))
-            .take(MAX_FREMDE)
+            .take(hoechstens)
             .cloned(),
     );
     Ok(Json(json!({"type": "FeatureCollection", "features": features})))
