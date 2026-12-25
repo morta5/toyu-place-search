@@ -516,31 +516,39 @@ pub(crate) fn anschrift_ergaenzen(idx: &Index, z: &mut ZielRef) {
     z.ort = z.ort.take().or(v.city);
 }
 
-/// So viele Orte eines Namens (die nächsten) werden für "Name + Straße" mit ihrer Anschrift geprüft.
-const MAX_MIT_LAGE: usize = 300;
+/// "Name + Straße": so viele passende Straßen werden geprüft, so weit (km) um ihren Bezugspunkt liegen Orte "an der Straße",
+/// und höchstens so viele Orte bekommen je Anfrage die Anschrift ihrer Lage (jedes Mal Lesezugriffe auf die Adressen).
+const MAX_STRASSEN: usize = 8;
+const AN_DER_STRASSE_KM: f64 = 3.0;
+const MAX_MIT_LAGE: usize = 40;
 
-/// Ist `text` eine Straße (auch mit Ort dahinter)?
-fn ist_strasse(idx: &Index, text: &str, lage: Option<(f64, f64)>) -> bool {
-    let treffer = crate::autocomplete(
+/// Die Straßen, die `text` (auch mit Ort dahinter) nennt, nahe `lage` zuerst.
+fn genannte_strassen(idx: &Index, text: &str, lage: Option<(f64, f64)>) -> Vec<(f64, f64)> {
+    // "Herzog Friedrich Straße" ist "Herzog-Friedrich-Straße": ohne Leerzeichen verglichen
+    let kompakt = such_woerter(text).concat();
+    crate::autocomplete(
         idx,
         &crate::AutoAnfrage {
             query: text.to_string(),
             lat: lage.map(|l| l.0),
             lon: lage.map(|l| l.1),
-            limit: 1,
+            limit: MAX_STRASSEN,
             ..Default::default()
         },
-    );
-    treffer.first().is_some_and(|t| t.score >= 0.85)
+    )
+    .into_iter()
+    .filter(|t| t.score >= 0.85 || such_woerter(&t.strasse.name).concat() == kompakt)
+    .map(|t| (t.strasse.lat, t.strasse.lon))
+    .collect()
 }
 
 /// "Penny Rendsburger Straße": die Straße vieler Orte folgt erst aus ihrer Lage und steht nicht unter den Schlüsseln des Index.
-/// Teilt die Eingabe in Name und Straße und bewertet die nächsten Orte dieses Namens mit der Anschrift an ihrer Lage.
+/// Teilt die Eingabe in Name und Straße, sucht die Orte dieses Namens an den so heißenden Straßen und bewertet sie mit der
+/// Anschrift ihrer Lage.
 fn name_und_strasse(
     idx: &Index,
     tokens: &[String],
     lage: Option<(f64, f64)>,
-    stadtmitte: Option<(f64, f64)>,
     max_kandidaten: usize,
     vermerke: &mut dyn FnMut(ZielRef, f64),
 ) {
@@ -554,34 +562,54 @@ fn name_und_strasse(
         .chain((1..n).map(|k| (&tokens[k..], &tokens[..k])));
     for (name, rest) in teilungen {
         let strasse = rest.join(" ");
-        if strasse.chars().count() < 4 || !ist_strasse(idx, &strasse, lage) {
+        if strasse.chars().count() < 4 {
             continue;
         }
-        // eine genannte Stadt gilt vor der Kartenmitte
-        let mitte = stadtmitte.or(lage);
-        let Some(ids) = kandidaten(idx, name, mitte, max_kandidaten) else {
-            continue;
-        };
-        let mut orte: Vec<(f64, ZielRef)> = ids
-            .into_iter()
-            .map(|id| idx.ziel(id))
-            .filter(|z| z.art == ZielArt::Poi && geo_core::ort_gewicht(&z.unterart).is_none())
-            .filter(|z| {
+        let strassen = genannte_strassen(idx, &strasse, lage);
+        // je Straße die Kandidaten um sie herum, nicht um die Kartenmitte: sonst fielen ferne Straßen leer aus
+        let mut orte: HashMap<u32, (f64, ZielRef)> = HashMap::new();
+        for &(sla, slo) in &strassen {
+            for id in kandidaten(idx, name, Some((sla, slo)), max_kandidaten).unwrap_or_default() {
+                let (la, lo) = idx.ziel_lage(id);
+                let d = haversine_km(sla, slo, la, lo);
+                if d > AN_DER_STRASSE_KM {
+                    continue;
+                }
+                let z = idx.ziel(id);
+                if z.art != ZielArt::Poi || geo_core::ort_gewicht(&z.unterart).is_some() {
+                    continue;
+                }
                 let mut w = such_woerter(&z.name);
                 w.extend(z.marke.as_deref().map(such_woerter).unwrap_or_default());
-                name.iter().all(|t| w.iter().any(|w| wort_passt(w, t)))
-            })
-            .map(|z| (mitte.map_or(0.0, |(la, lo)| haversine_km(la, lo, z.lat, z.lon)), z))
+                if name.iter().all(|t| w.iter().any(|w| wort_passt(w, t))) {
+                    let e = orte.entry(id).or_insert((d, z));
+                    e.0 = e.0.min(d);
+                }
+            }
+        }
+        // die nächsten an der Kartenmitte zuerst, ohne sie die nächsten an der Straße
+        let mut orte: Vec<(f64, ZielRef)> = orte
+            .into_values()
+            .map(|(d, z)| (lage.map_or(d, |(la, lo)| haversine_km(la, lo, z.lat, z.lon)), z))
             .collect();
         orte.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
         let mut gefunden = false;
         for (_, mut z) in orte.into_iter().take(MAX_MIT_LAGE) {
             anschrift_ergaenzen(idx, &mut z);
-            // bewertet wird nur, wenn jedes Eingabewort passt, also auch die Straße
-            if let Some(w) = bewerte(&z, tokens) {
-                gefunden = true;
-                vermerke(z, w);
+            // bewertet wird nur, wenn jedes Eingabewort passt; steht die Straße an der Anschrift, ist der Ort gemeint,
+            // auch wenn nur ein Teil des Namens genannt ist ("Netto" für "Netto Marken-Discount")
+            let Some(mut w) = bewerte(&z, tokens) else {
+                continue;
+            };
+            let an_der_strasse = z.adresse.as_deref().is_some_and(|a| {
+                let a = such_woerter(a);
+                rest.iter().any(|t| a.iter().any(|w| wort_passt(w, t)))
+            });
+            if an_der_strasse {
+                w = w.max(0.9);
             }
+            gefunden = true;
+            vermerke(z, w);
         }
         if gefunden {
             return;
@@ -669,7 +697,7 @@ pub(crate) fn suche_ziele_mit(
             }
         }
     }
-    name_und_strasse(idx, &tokens, lage, stadtmitte, max_kandidaten, &mut |z, w| {
+    name_und_strasse(idx, &tokens, lage, max_kandidaten, &mut |z, w| {
         if stadt_passt(&z) {
             let e = punkte.entry(z.id).or_insert((0.0, z));
             if w > e.0 {

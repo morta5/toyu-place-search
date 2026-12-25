@@ -269,6 +269,33 @@ fn pbf() -> Vec<u8> {
         9.9841,
         &[("amenity", "pharmacy"), ("name", "Löwen Apotheke")],
     );
+    // Kette mit zusammengesetztem Namen an einer Straße mit Bindestrichen, nur über die Lage
+    b.knoten(
+        634,
+        herzog + 0.0002,
+        10.1422,
+        &[
+            ("shop", "supermarket"),
+            ("name", "Netto Marken-Discount"),
+            ("brand", "Netto Marken-Discount"),
+        ],
+    );
+    b.knoten(635, 54.0818, 9.9812, &[("shop", "supermarket"), ("name", "Aldi")]);
+    // Ein Wort der Straße beginnt auch einen fernen Ortsnamen ("Friedrich" in "Friedrichstadt"), und um diesen Ort gibt es
+    // mehr Filialen derselben Kette, als je Anfrage geprüft werden: gesucht wird trotzdem an der Straße
+    b.knoten(636, 54.3700, 9.0800, &[("place", "town"), ("name", "Friedrichstadt")]);
+    for i in 0..350 {
+        let (lat, lon) = (
+            54.3700 + f64::from(i % 20) * 0.0005,
+            9.0800 + f64::from(i / 20) * 0.0005,
+        );
+        b.knoten(
+            700_000 + i64::from(i),
+            lat,
+            lon,
+            &[("shop", "supermarket"), ("name", "Netto Marken-Discount")],
+        );
+    }
     b.schreibe()
 }
 
@@ -445,6 +472,22 @@ fn kette_mit_strasse_findet_die_filiale_auch_wenn_die_strasse_nur_aus_der_lage_f
         ),
         ("Löwen Apotheke Großflecken", Some(neumuenster), "Großflecken 4"),
         ("Apotheke Großflecken", Some(neumuenster), "Großflecken 4"),
+        (
+            "Netto Herzog-Friedrich-Straße",
+            Some(KIEL),
+            "Herzog-Friedrich-Straße 21",
+        ),
+        (
+            "Netto Herzog Friedrich Straße",
+            Some(KIEL),
+            "Herzog-Friedrich-Straße 21",
+        ),
+        (
+            "Netto Marken-Discount Herzog-Friedrich-Straße",
+            Some(KIEL),
+            "Herzog-Friedrich-Straße 21",
+        ),
+        ("Aldi Rendsburger Straße", Some(neumuenster), "Rendsburger Straße 38"),
     ] {
         let r = suche(
             index(),
