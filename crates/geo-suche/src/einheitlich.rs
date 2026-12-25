@@ -14,11 +14,12 @@
 //! * Gleicher Rang: höhere Namensgüte, dann Art (Adresse, Straße, Haltestelle, POI), dann Name, dann Kennung.
 //! * Station eines Ortes (`geo_core::station_des_ortes`) zu "Ort + Hbf/Bf/ZOB": Namensgüte wie in `ziele.rs`, Artgewicht 1,05.
 //! * Nennt die Eingabe neben anderem den Ort eines Ziels, zählt dessen Abstand nur zu einem Zehntel.
+//! * "Kette + Straße" ("Penny Rendsburger Straße") findet auch Orte, deren Straße nur aus der Lage folgt (`ziele.rs`).
 //! * Zwei Einträge derselben Haltestelle in unter 400 m ("Kiel Hbf", "Kiel Hauptbahnhof") erscheinen einmal.
 //! * Ein guter Treffer (Namensgüte ab 0,85) verdrängt alle Treffer unter 0,5 (schwache Nachzügler).
 
 use crate::autocomplete::{stadt_im_text, stadt_kandidaten};
-use crate::ziele::{naehe, GEWICHT_ADRESSE, GEWICHT_STRASSE};
+use crate::ziele::{anschrift_ergaenzen, naehe, GEWICHT_ADRESSE, GEWICHT_STRASSE};
 use crate::{
     abstand_zu, autocomplete, parse_anschrift_mit, stadt_passt, suche_ziele, validate, AutoAnfrage, StrassenTreffer,
     Validierung,
@@ -132,43 +133,6 @@ fn halte_einmal(funde: &mut Vec<Fund>) {
         }
         !doppelt
     });
-}
-
-/// So weit darf das Haus entfernt sein, dessen Anschrift ein Ort ohne eigene Angabe bekommt.
-const ANSCHRIFT_AM_ORT_KM: f64 = 0.1;
-
-/// Orte von Interesse ohne `addr:street`/`addr:housenumber` bekommen Straße und Nummer des Hauses an ihrer Lage; steht dort nur eine
-/// Straße, nur diese (nie eine geratene Nummer). Eigene Angaben bleiben.
-fn anschrift_ergaenzen(idx: &Index, z: &mut ZielRef) {
-    if z.art != ZielArt::Poi || geo_core::ort_gewicht(&z.unterart).is_some() {
-        return;
-    }
-    let hat_nummer = |a: &str| {
-        a.rsplit_once(' ')
-            .is_some_and(|(_, n)| n.starts_with(|c: char| c.is_ascii_digit()))
-    };
-    if z.adresse.as_deref().is_some_and(hat_nummer) {
-        return;
-    }
-    let v = crate::reverse(idx, z.lat, z.lon, Some(ANSCHRIFT_AM_ORT_KM));
-    let Some(strasse) = v.street_name.filter(|_| v.exists) else {
-        return;
-    };
-    // nur die Nummer derselben Straße ergänzen, wenn das Ziel schon eine Straße nennt
-    if z.adresse
-        .as_deref()
-        .is_some_and(|a| geo_core::normalisiere_strasse(a) != geo_core::normalisiere_strasse(&strasse))
-    {
-        return;
-    }
-    // eine Straße, deren Name auf eine Zahl endet ("B 76"), sähe ohne Nummer wie eine Nummer aus
-    match v.house_number.filter(|n| n != "0") {
-        Some(n) => z.adresse = Some(format!("{strasse} {n}")),
-        None if !hat_nummer(&strasse) => z.adresse = Some(strasse),
-        None => return,
-    }
-    z.plz = z.plz.take().or(v.postal_code);
-    z.ort = z.ort.take().or(v.city);
 }
 
 pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {

@@ -479,6 +479,116 @@ fn kandidaten_unscharf(idx: &Index, tokens: &[String], lage: Option<(f64, f64)>)
     Some((schwach, begrenzen(idx, ids, lage, MAX_UNSCHARF)))
 }
 
+/// So weit darf das Haus entfernt sein, dessen Anschrift ein Ort ohne eigene Angabe bekommt.
+const ANSCHRIFT_AM_ORT_KM: f64 = 0.1;
+
+/// Orte von Interesse ohne `addr:street`/`addr:housenumber` bekommen Straße und Nummer des Hauses an ihrer Lage; steht dort nur eine
+/// Straße, nur diese (nie eine geratene Nummer). Eigene Angaben bleiben.
+pub(crate) fn anschrift_ergaenzen(idx: &Index, z: &mut ZielRef) {
+    if z.art != ZielArt::Poi || geo_core::ort_gewicht(&z.unterart).is_some() {
+        return;
+    }
+    let hat_nummer = |a: &str| {
+        a.rsplit_once(' ')
+            .is_some_and(|(_, n)| n.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    if z.adresse.as_deref().is_some_and(hat_nummer) {
+        return;
+    }
+    let v = crate::reverse(idx, z.lat, z.lon, Some(ANSCHRIFT_AM_ORT_KM));
+    let Some(strasse) = v.street_name.filter(|_| v.exists) else {
+        return;
+    };
+    // nur die Nummer derselben Straße ergänzen, wenn das Ziel schon eine Straße nennt
+    if z.adresse
+        .as_deref()
+        .is_some_and(|a| geo_core::normalisiere_strasse(a) != geo_core::normalisiere_strasse(&strasse))
+    {
+        return;
+    }
+    // eine Straße, deren Name auf eine Zahl endet ("B 76"), sähe ohne Nummer wie eine Nummer aus
+    match v.house_number.filter(|n| n != "0") {
+        Some(n) => z.adresse = Some(format!("{strasse} {n}")),
+        None if !hat_nummer(&strasse) => z.adresse = Some(strasse),
+        None => return,
+    }
+    z.plz = z.plz.take().or(v.postal_code);
+    z.ort = z.ort.take().or(v.city);
+}
+
+/// So viele Orte eines Namens (die nächsten) werden für "Name + Straße" mit ihrer Anschrift geprüft.
+const MAX_MIT_LAGE: usize = 300;
+
+/// Ist `text` eine Straße (auch mit Ort dahinter)?
+fn ist_strasse(idx: &Index, text: &str, lage: Option<(f64, f64)>) -> bool {
+    let treffer = crate::autocomplete(
+        idx,
+        &crate::AutoAnfrage {
+            query: text.to_string(),
+            lat: lage.map(|l| l.0),
+            lon: lage.map(|l| l.1),
+            limit: 1,
+            ..Default::default()
+        },
+    );
+    treffer.first().is_some_and(|t| t.score >= 0.85)
+}
+
+/// "Penny Rendsburger Straße": die Straße vieler Orte folgt erst aus ihrer Lage und steht nicht unter den Schlüsseln des Index.
+/// Teilt die Eingabe in Name und Straße und bewertet die nächsten Orte dieses Namens mit der Anschrift an ihrer Lage.
+fn name_und_strasse(
+    idx: &Index,
+    tokens: &[String],
+    lage: Option<(f64, f64)>,
+    stadtmitte: Option<(f64, f64)>,
+    max_kandidaten: usize,
+    vermerke: &mut dyn FnMut(ZielRef, f64),
+) {
+    let n = tokens.len();
+    if !(2..=6).contains(&n) {
+        return;
+    }
+    // Name vorn ("Penny Rendsburger Straße") oder hinten ("Rendsburger Straße Penny")
+    let teilungen = (1..n)
+        .map(|k| (&tokens[..k], &tokens[k..]))
+        .chain((1..n).map(|k| (&tokens[k..], &tokens[..k])));
+    for (name, rest) in teilungen {
+        let strasse = rest.join(" ");
+        if strasse.chars().count() < 4 || !ist_strasse(idx, &strasse, lage) {
+            continue;
+        }
+        // eine genannte Stadt gilt vor der Kartenmitte
+        let mitte = stadtmitte.or(lage);
+        let Some(ids) = kandidaten(idx, name, mitte, max_kandidaten) else {
+            continue;
+        };
+        let mut orte: Vec<(f64, ZielRef)> = ids
+            .into_iter()
+            .map(|id| idx.ziel(id))
+            .filter(|z| z.art == ZielArt::Poi && geo_core::ort_gewicht(&z.unterart).is_none())
+            .filter(|z| {
+                let mut w = such_woerter(&z.name);
+                w.extend(z.marke.as_deref().map(such_woerter).unwrap_or_default());
+                name.iter().all(|t| w.iter().any(|w| wort_passt(w, t)))
+            })
+            .map(|z| (mitte.map_or(0.0, |(la, lo)| haversine_km(la, lo, z.lat, z.lon)), z))
+            .collect();
+        orte.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        let mut gefunden = false;
+        for (_, mut z) in orte.into_iter().take(MAX_MIT_LAGE) {
+            anschrift_ergaenzen(idx, &mut z);
+            // bewertet wird nur, wenn jedes Eingabewort passt, also auch die Straße
+            if let Some(w) = bewerte(&z, tokens) {
+                gefunden = true;
+                vermerke(z, w);
+            }
+        }
+        if gefunden {
+            return;
+        }
+    }
+}
+
 /// Orte von Interesse und Haltestellen zu einem Suchtext, nach Rang sortiert und **danach** auf `limit` gekürzt (sonst fiele ein naher
 /// Treffer mit etwas geringerer Namensgüte vor dem Mischen mit anderen Arten heraus);
 /// die Mischung mit Straßen und Adressen macht `einheitlich::suche`.
@@ -559,6 +669,14 @@ pub(crate) fn suche_ziele_mit(
             }
         }
     }
+    name_und_strasse(idx, &tokens, lage, stadtmitte, max_kandidaten, &mut |z, w| {
+        if stadt_passt(&z) {
+            let e = punkte.entry(z.id).or_insert((0.0, z));
+            if w > e.0 {
+                e.0 = w;
+            }
+        }
+    });
     // Rückfall nur, wenn es gar keinen Treffer gibt (auch keinen über Ort, Straße oder Art) und die Eingabe keine Hausnummer enthält
     // (Anschriften sucht die Adress- und Straßensuche): Teilstring und Tippfehler
     let mit_zahl = tokens.iter().any(|t| t.starts_with(|c: char| c.is_ascii_digit()));

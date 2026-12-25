@@ -205,6 +205,70 @@ fn pbf() -> Vec<u8> {
             ("addr:housenumber", "99"),
         ],
     );
+    // Neumünster und Eckernförde: Ketten an benannten Straßen, teils nur über die Lage
+    for (basis, name, lat0, lon0, lat1, lon1) in [
+        (20, "Neumünster", 54.03, 9.93, 54.12, 10.05),
+        (30, "Eckernförde", 54.43, 9.80, 54.49, 9.88),
+    ] {
+        for (i, (la, lo)) in [(lat0, lon0), (lat0, lon1), (lat1, lon1), (lat1, lon0)]
+            .iter()
+            .enumerate()
+        {
+            b.knoten(basis + i as i64, *la, *lo, &[]);
+        }
+        b.weg(basis, &[basis, basis + 1, basis + 2, basis + 3, basis], &[]);
+        b.relation(
+            basis + 1,
+            &[(basis, false)],
+            &[("boundary", "administrative"), ("admin_level", "8"), ("name", name)],
+        );
+    }
+    for (i, (name, lat, lon)) in [
+        ("Rendsburger Straße", 54.0815, 9.9800),
+        ("Großflecken", 54.0725, 9.9830),
+        ("Rendsburger Straße", 54.4550, 9.8350),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (k, weg) = (600 + 2 * i as i64, 700 + i as i64);
+        b.knoten(k, *lat, *lon, &[]);
+        b.knoten(k + 1, *lat, *lon + 0.003, &[]);
+        b.weg(weg, &[k, k + 1], &[("highway", "residential"), ("name", name)]);
+    }
+    b.knoten(
+        620,
+        54.0816,
+        9.9810,
+        &[("addr:street", "Rendsburger Straße"), ("addr:housenumber", "38")],
+    );
+    b.knoten(
+        621,
+        54.0726,
+        9.9840,
+        &[("addr:street", "Großflecken"), ("addr:housenumber", "4")],
+    );
+    let penny = [("shop", "supermarket"), ("name", "Penny"), ("brand", "Penny")];
+    b.knoten(630, 54.0817, 9.9811, &penny);
+    b.knoten(631, 54.0600, 9.9600, &penny);
+    b.knoten(
+        632,
+        54.4551,
+        9.8360,
+        &[
+            penny[0],
+            penny[1],
+            penny[2],
+            ("addr:street", "Rendsburger Straße"),
+            ("addr:housenumber", "109"),
+        ],
+    );
+    b.knoten(
+        633,
+        54.0727,
+        9.9841,
+        &[("amenity", "pharmacy"), ("name", "Löwen Apotheke")],
+    );
     b.schreibe()
 }
 
@@ -358,4 +422,44 @@ fn ort_ohne_eigene_anschrift_bekommt_die_der_lage() {
         Some("Holstenstraße 99"),
         "eigene Angabe geht vor"
     );
+}
+
+#[test]
+fn kette_mit_strasse_findet_die_filiale_auch_wenn_die_strasse_nur_aus_der_lage_folgt() {
+    let neumuenster = (54.0735, 9.9840);
+    let mut fehler = Vec::new();
+    for (q, lage, soll) in [
+        ("Penny Rendsburger Straße", Some(neumuenster), "Rendsburger Straße 38"),
+        ("Rendsburger Straße Penny", Some(neumuenster), "Rendsburger Straße 38"),
+        ("Penny Rendsburger Str.", Some(neumuenster), "Rendsburger Straße 38"),
+        (
+            "Penny Rendsburger Straße Neumünster",
+            Some(KIEL),
+            "Rendsburger Straße 38",
+        ),
+        ("Penny Rendsburger Straße Neumünster", None, "Rendsburger Straße 38"),
+        (
+            "Penny Rendsburger Straße Eckernförde",
+            Some(neumuenster),
+            "Rendsburger Straße 109",
+        ),
+        ("Löwen Apotheke Großflecken", Some(neumuenster), "Großflecken 4"),
+        ("Apotheke Großflecken", Some(neumuenster), "Großflecken 4"),
+    ] {
+        let r = suche(
+            index(),
+            &SuchAnfrage {
+                query: q.into(),
+                lat: lage.map(|l: (f64, f64)| l.0),
+                lon: lage.map(|l| l.1),
+                limit: 10,
+                ..Default::default()
+            },
+        );
+        match r.first().map(|f| &f.gegenstand) {
+            Some(Gegenstand::Ziel(z)) if z.adresse.as_deref() == Some(soll) => {}
+            _ => fehler.push(format!("{q}: {:?}", r.iter().take(3).map(kurz).collect::<Vec<_>>())),
+        }
+    }
+    assert!(fehler.is_empty(), "{}", fehler.join("\n"));
 }
