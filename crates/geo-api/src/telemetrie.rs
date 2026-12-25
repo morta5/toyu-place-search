@@ -83,6 +83,7 @@ async fn sitzung(mut socket: WebSocket, s: Arc<AppState>, token: Option<String>)
     };
     let mut sitz = Sitzung::neu(&anspruch.mandant, &anspruch.subjekt);
     let (mut fuell, mut zuletzt, mut verstoesse) = (STOSS, Instant::now(), 0u32);
+    let mut limit_gezeigt = false;
     loop {
         let nachricht = match tokio::time::timeout(LEERLAUF, socket.recv()).await {
             Ok(Some(Ok(m))) => m,
@@ -108,8 +109,11 @@ async fn sitzung(mut socket: WebSocket, s: Arc<AppState>, token: Option<String>)
         let Ok(Some(a)) = verarbeite(&idx, &s.verkehr, &mut sitz, text.as_str(), jetzt_ms()) else {
             continue;
         };
-        // Ein Tempolimit gibt es nur, wenn es am Weg eindeutig steht; sonst keine Antwort (nichts geraten)
-        if let Some(limit) = a.tempolimit_kmh {
+        // Ein Tempolimit gibt es nur, wenn es am Weg eindeutig steht (nichts geraten). Endet der bekannte Abschnitt, folgt
+        // einmal `0`, damit die App das alte Limit nicht weiter anzeigt.
+        let limit = a.tempolimit_kmh.map(u32::from).or(limit_gezeigt.then_some(0));
+        limit_gezeigt = a.tempolimit_kmh.is_some();
+        if let Some(limit) = limit {
             if socket
                 .send(Message::text(json!({"speed_limit": limit}).to_string()))
                 .await

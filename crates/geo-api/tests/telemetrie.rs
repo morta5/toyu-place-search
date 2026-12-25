@@ -83,8 +83,12 @@ async fn k11_gueltiges_token_liefert_nur_eindeutige_tempolimits() {
         json!({"speed_limit": 30}),
         "Bahnhofstraße hat maxspeed 30"
     );
-    // Hauptstraße ohne maxspeed-Tag: kein Limit, keine Antwort (nichts geraten)
+    // Hauptstraße ohne maxspeed-Tag: kein Limit geraten; die App soll das alte aber nicht weiter anzeigen (einmal 0)
     ws.send(Message::text("54.3200,10.1250,40.0,90,1717203601"))
+        .await
+        .unwrap();
+    assert_eq!(lies(&mut ws).await.unwrap(), json!({"speed_limit": 0}));
+    ws.send(Message::text("54.3200,10.1251,40.0,90,1717203601"))
         .await
         .unwrap();
     assert!(lies(&mut ws).await.is_none());
