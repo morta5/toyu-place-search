@@ -12,6 +12,9 @@
 //!   Deutschland (unter 10 / 100 / 1000 / mehr). Das ist Bekanntheit, gemessen am Datenbestand; kein Lernverfahren, keine Klickdaten.
 //! * **Nähe** zur übergebenen Kartenmitte; ohne Kartenmitte entfällt der Nenner (Abstand 0).
 //! * Gleicher Rang: höhere Namensgüte, dann Art (Adresse, Straße, Haltestelle, POI), dann Name, dann Kennung.
+//! * Station eines Ortes (`geo_core::station_des_ortes`) zu "Ort + Hbf/Bf/ZOB": Namensgüte wie in `ziele.rs`, Artgewicht 1,05.
+//! * Nennt die Eingabe neben anderem den Ort eines Ziels, zählt dessen Abstand nur zu einem Zehntel.
+//! * Zwei Einträge derselben Haltestelle in unter 400 m ("Kiel Hbf", "Kiel Hauptbahnhof") erscheinen einmal.
 //! * Ein guter Treffer (Namensgüte ab 0,85) verdrängt alle Treffer unter 0,5 (schwache Nachzügler).
 
 use crate::autocomplete::{stadt_im_text, stadt_kandidaten};
@@ -91,6 +94,83 @@ fn kennung(g: &Gegenstand) -> u32 {
     }
 }
 
+/// "Kiel Holstenstraße 10" -> "Holstenstraße 10, Kiel": die ersten ein bis drei Wörter sind ein bekannter Ort.
+fn ort_nach_hinten(idx: &Index, q: &str) -> Option<String> {
+    let w: Vec<&str> = q.split_whitespace().collect();
+    (1..=3.min(w.len().saturating_sub(2)))
+        .rev()
+        .find(|&n| {
+            idx.ort_bekannt(&geo_core::normalisiere_kompakt(&w[..n].join(" ")))
+                .is_some()
+        })
+        .map(|n| format!("{}, {}", w[n..].join(" "), w[..n].join(" ")))
+}
+
+/// So nah beieinander sind zwei gleich benannte Haltestellen eine.
+const GLEICHE_HALTESTELLE_KM: f64 = 0.4;
+
+/// Behält je Haltestelle den bestplatzierten Eintrag.
+fn halte_einmal(funde: &mut Vec<Fund>) {
+    let mut gesehen: Vec<(String, f64, f64)> = Vec::new();
+    funde.retain(|f| {
+        let Gegenstand::Ziel(z) = &f.gegenstand else {
+            return true;
+        };
+        if z.art != ZielArt::Halt {
+            return true;
+        }
+        // die Station eines Ortes heißt je nach Eintrag "Hbf", "Hauptbahnhof" oder wie der Ort; der ZOB ist eine eigene
+        let name = match geo_core::station_des_ortes(z.art, &z.name, z.ort.as_deref()) {
+            Some(geo_core::Station::Busbahnhof) | None => geo_core::such_woerter(&z.name).concat(),
+            Some(_) => format!("station {}", z.ort.as_deref().unwrap_or_default()),
+        };
+        let doppelt = gesehen
+            .iter()
+            .any(|(n, la, lo)| *n == name && geo_core::haversine_km(*la, *lo, z.lat, z.lon) < GLEICHE_HALTESTELLE_KM);
+        if !doppelt {
+            gesehen.push((name, z.lat, z.lon));
+        }
+        !doppelt
+    });
+}
+
+/// So weit darf das Haus entfernt sein, dessen Anschrift ein Ort ohne eigene Angabe bekommt.
+const ANSCHRIFT_AM_ORT_KM: f64 = 0.1;
+
+/// Orte von Interesse ohne `addr:street`/`addr:housenumber` bekommen Straße und Nummer des Hauses an ihrer Lage; steht dort nur eine
+/// Straße, nur diese (nie eine geratene Nummer). Eigene Angaben bleiben.
+fn anschrift_ergaenzen(idx: &Index, z: &mut ZielRef) {
+    if z.art != ZielArt::Poi || geo_core::ort_gewicht(&z.unterart).is_some() {
+        return;
+    }
+    let hat_nummer = |a: &str| {
+        a.rsplit_once(' ')
+            .is_some_and(|(_, n)| n.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    if z.adresse.as_deref().is_some_and(hat_nummer) {
+        return;
+    }
+    let v = crate::reverse(idx, z.lat, z.lon, Some(ANSCHRIFT_AM_ORT_KM));
+    let Some(strasse) = v.street_name.filter(|_| v.exists) else {
+        return;
+    };
+    // nur die Nummer derselben Straße ergänzen, wenn das Ziel schon eine Straße nennt
+    if z.adresse
+        .as_deref()
+        .is_some_and(|a| geo_core::normalisiere_strasse(a) != geo_core::normalisiere_strasse(&strasse))
+    {
+        return;
+    }
+    // eine Straße, deren Name auf eine Zahl endet ("B 76"), sähe ohne Nummer wie eine Nummer aus
+    match v.house_number.filter(|n| n != "0") {
+        Some(n) => z.adresse = Some(format!("{strasse} {n}")),
+        None if !hat_nummer(&strasse) => z.adresse = Some(strasse),
+        None => return,
+    }
+    z.plz = z.plz.take().or(v.postal_code);
+    z.ort = z.ort.take().or(v.city);
+}
+
 pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     let limit = a.limit.clamp(1, 100);
     let arten = if a.arten == 0 { ART_ALLE } else { a.arten };
@@ -128,6 +208,25 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
                 staat: v.staat,
                 gegenstand: Gegenstand::Adresse(v),
             });
+        }
+    }
+
+    // Ort vor der Straße mit Hausnummer und ohne Komma ("Kiel Holstenstraße 10"): noch einmal mit dem Ort hinten
+    if funde.is_empty() && anschrift.hausnummer.is_some() && a.city.is_none() && !a.query.contains(',') {
+        if let Some(umgestellt) = ort_nach_hinten(idx, &a.query) {
+            let mehr = suche(
+                idx,
+                &SuchAnfrage {
+                    query: umgestellt,
+                    ..a.clone()
+                },
+            );
+            if mehr
+                .first()
+                .is_some_and(|f| matches!(f.gegenstand, Gegenstand::Adresse(_)))
+            {
+                return mehr;
+            }
         }
     }
 
@@ -236,7 +335,13 @@ pub fn suche(idx: &Index, a: &SuchAnfrage) -> Vec<Fund> {
     if funde.iter().any(|f| f.score >= 0.85) {
         funde.retain(|f| f.score >= 0.5);
     }
+    halte_einmal(&mut funde);
     funde.truncate(limit);
+    for f in &mut funde {
+        if let Gegenstand::Ziel(z) = &mut f.gegenstand {
+            anschrift_ergaenzen(idx, z);
+        }
+    }
     funde
 }
 

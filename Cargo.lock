@@ -584,6 +584,7 @@ dependencies = [
  "geo-core",
  "geo-index",
  "geo-merge",
+ "geo-testkit",
  "serde",
  "tempfile",
 ]

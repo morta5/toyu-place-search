@@ -114,7 +114,8 @@ pub struct Ziel {
 /// "Hbf" -> "hauptbahnhof", "Bf"/"Bhf" -> "bahnhof", "Str" -> "strasse". Ein angetipptes "Westr" bleibt, wie es ist (die Auflösung von
 /// "Holstenstr" zu "Holstenstrasse" macht die Suche als zweite Fassung, sonst würde jedes Präfix auf "str" umgedeutet).
 pub fn such_woerter(s: &str) -> Vec<String> {
-    normalisiere(s)
+    // Klammern, Schrägstriche und Ähnliches trennen Wörter ("Husum(Nordsee)", "S+U", "Hbf/ZOB")
+    normalisiere(&s.replace(['(', ')', '[', ']', '/', ',', ';', '+'], " "))
         .split(' ')
         .filter(|w| !w.is_empty())
         .map(|w| match w {
@@ -130,6 +131,81 @@ pub fn such_woerter(s: &str) -> Vec<String> {
 /// nicht "Hbf". Für die Suche gelten dann "Bahnhof" und "Hauptbahnhof" auch für sie (Schlüssel im Index und Bewertung).
 pub fn ist_hauptstation(art: ZielArt, name: &str, ort: Option<&str>) -> bool {
     art == ZielArt::Halt && ort.is_some_and(|o| such_woerter(o).concat() == such_woerter(name).concat())
+}
+
+/// Was eine Haltestelle oder eine Eingabe als Station bezeichnet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Station {
+    Hauptbahnhof,
+    Bahnhof,
+    Busbahnhof,
+    /// Haltestelle, die wie ihre Gemeinde heißt (siehe `ist_hauptstation`)
+    Ortsmitte,
+}
+
+fn stationswort(w: &str) -> Option<Station> {
+    match w {
+        "hauptbahnhof" => Some(Station::Hauptbahnhof),
+        "bahnhof" => Some(Station::Bahnhof),
+        "zob" | "busbahnhof" | "omnibusbahnhof" => Some(Station::Busbahnhof),
+        _ => None,
+    }
+}
+
+/// Eingabe "Ort + Stationswort" in beliebiger Reihenfolge: (Station, übrige Wörter).
+pub fn station_gesucht(woerter: &[String]) -> Option<(Station, Vec<&str>)> {
+    let station = woerter.iter().find_map(|w| stationswort(w))?;
+    let rest = woerter
+        .iter()
+        .filter(|w| stationswort(w).is_none())
+        .map(String::as_str)
+        .collect();
+    Some((station, rest))
+}
+
+/// Text ohne Zusätze zwischen `auf` und `zu`.
+fn ohne_zusatz(s: &str, auf: char, zu: char) -> String {
+    let mut tiefe = 0usize;
+    s.chars()
+        .filter(|&c| {
+            if c == auf {
+                tiefe += 1;
+            }
+            let behalten = tiefe == 0;
+            if c == zu {
+                tiefe = tiefe.saturating_sub(1);
+            }
+            behalten
+        })
+        .map(|c| if c == auf || c == zu { ' ' } else { c })
+        .collect()
+}
+
+/// Ist diese Haltestelle **die** Station ihres Ortes? Der Name besteht nur aus dem Ort und dem Stationswort ("Kiel Hbf",
+/// "S+U Berlin Hauptbahnhof [Gleis 1-8]", "Frankfurt (Main) Hauptbahnhof", "Hauptbahnhof" in Stuttgart) oder ist der Ort selbst
+/// ("Rendsburg"). "Lübeck Hbf/Beim Retteich" und "Kiel Bahnhof (Fähre)" sind es nicht.
+pub fn station_des_ortes(art: ZielArt, name: &str, ort: Option<&str>) -> Option<Station> {
+    if art != ZielArt::Halt {
+        return None;
+    }
+    let ort = such_woerter(ort?);
+    let ohne_gleise = ohne_zusatz(name, '[', ']');
+    let kern = |n: &str| -> Option<Station> {
+        let mut station = None;
+        for w in such_woerter(n) {
+            match stationswort(&w) {
+                Some(s) => station = Some(s),
+                None if w == "s" || w == "u" || ort.contains(&w) => {}
+                None => return None,
+            }
+        }
+        station.or_else(|| (such_woerter(n).concat() == ort.concat()).then_some(Station::Ortsmitte))
+    };
+    // ein Klammerzusatz am Hauptbahnhof oder Ortsnamen ("(U, Tram)", "(Nordsee)") zählt nicht, an "Bahnhof" schon ("(Fähre)")
+    match kern(&ohne_zusatz(&ohne_gleise, '(', ')')) {
+        Some(Station::Bahnhof) => kern(&ohne_gleise),
+        k => k,
+    }
 }
 
 /// Deutsche Suchbegriffe je Unterart (nur belegte OSM-Werte; kein Raten). Die Begriffe machen "Döner Neumünster" auch dann

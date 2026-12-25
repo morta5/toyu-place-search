@@ -14,4 +14,5 @@ serde.workspace = true
 [dev-dependencies]
 geo-bau = { path = "../geo-bau" }
 geo-merge = { path = "../geo-merge" }
+geo-testkit = { path = "../geo-testkit" }
 tempfile.workspace = true

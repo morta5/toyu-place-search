@@ -18,4 +18,7 @@ pub use text::{
     schrift_teile, stamm,
 };
 pub use typen::{Einbahn, Herkunft, Kandidat, Pool, Quelle};
-pub use ziel::{art_begriffe, art_woerter, ist_hauptstation, ort_gewicht, such_woerter, Kategorie, Ziel, ZielArt};
+pub use ziel::{
+    art_begriffe, art_woerter, ist_hauptstation, ort_gewicht, station_des_ortes, station_gesucht, such_woerter,
+    Kategorie, Station, Ziel, ZielArt,
+};

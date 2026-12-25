@@ -12,7 +12,10 @@
 //! | Teilstring | ein Eingabewort (mind. 4 Zeichen) steckt mitten in einem Namen | 0,50 + 0,10 · Anteil |
 //! | unscharf | ein Eingabewort ist einem Namenswort ähnlich (Editierabstand, Ähnlichkeit ab 0,72) | 0,40 + 0,10 · Ähnlichkeit |
 
-use geo_core::{aehnlichkeit, art_begriffe, haversine_km, normalisiere_kompakt, such_woerter, ZielArt};
+use geo_core::{
+    aehnlichkeit, art_begriffe, haversine_km, normalisiere_kompakt, station_des_ortes, station_gesucht, such_woerter,
+    Station, ZielArt,
+};
 use geo_index::{Index, ZielRef, ZELLE_LAT};
 use std::collections::HashMap;
 
@@ -45,9 +48,66 @@ pub(crate) fn naehe(abstand_km: Option<f64>) -> f64 {
     1.0 / (1.0 + abstand_km.unwrap_or(0.0) / NAEHE_KM)
 }
 
+/// Aufschlag für die gesuchte Station ihres Ortes: sie steht vor einer gleich benannten Straße.
+const GEWICHT_STATION: f64 = 1.05;
+
+/// Namensgüte der Station eines Ortes für eine Eingabe "Ort + Hbf/Bf/ZOB" (auch nur "Hauptbahnhof"); Kopf der Datei.
+fn stations_guete(z: &ZielRef, tokens: &[String]) -> Option<f64> {
+    let (gesucht, rest) = station_gesucht(tokens)?;
+    if z.art != ZielArt::Halt {
+        return None;
+    }
+    let ort = such_woerter(z.ort.as_deref()?);
+    let Some(station) = station_des_ortes(z.art, &z.name, z.ort.as_deref()) else {
+        return ortsteil_guete(z, gesucht, &rest, &ort);
+    };
+    // unter mehreren Einträgen ist der ohne Zusatz die Station selbst ("Hauptbahnhof" vor "Hauptbahnhof (Pariser Platz)")
+    let zusatz = if z.name.contains(['(', '[']) { 0.005 } else { 0.0 };
+    if !rest.iter().all(|t| ort.iter().any(|w| wort_passt(w, t))) {
+        return None;
+    }
+    use Station::{Bahnhof, Busbahnhof, Hauptbahnhof, Ortsmitte};
+    match (gesucht, station) {
+        (Busbahnhof, Busbahnhof) | (Bahnhof | Hauptbahnhof, Hauptbahnhof) | (Bahnhof, Bahnhof) => Some(1.0),
+        // ohne Ort im Text ist eine Haltestelle, die nur wie ihr Dorf heißt, keine Antwort auf "Bahnhof"
+        (Bahnhof | Hauptbahnhof, Ortsmitte) if !rest.is_empty() => Some(0.99),
+        (Hauptbahnhof, Bahnhof) => Some(0.90),
+        _ => None,
+    }
+    .map(|g| g - zusatz)
+}
+
+/// "Hamburg Altona Bahnhof": Bahnhof eines Ortsteils, den die zHV nur mit seinem Namen führt ("Hamburg, Hamburg-Altona").
+fn ortsteil_guete(z: &ZielRef, gesucht: Station, rest: &[&str], ort: &[String]) -> Option<f64> {
+    if gesucht != Station::Bahnhof {
+        return None;
+    }
+    let ohne_ort = |w: &[&str]| -> Vec<String> {
+        let w = w
+            .iter()
+            .filter(|w| !ort.iter().any(|o| o == *w) && !matches!(**w, "s" | "u"));
+        w.map(|w| w.to_string()).collect()
+    };
+    let name = such_woerter(&z.name);
+    let teil = ohne_ort(rest);
+    let genannt = teil.len() < rest.len();
+    let name: Vec<&str> = name.iter().map(String::as_str).collect();
+    (genannt && !teil.is_empty() && ohne_ort(&name) == teil).then_some(0.90)
+}
+
+/// Nennt die Eingabe neben anderem den Ort des Ziels? Dann ist er gemeint, auch wenn er weit weg liegt.
+fn ort_genannt(z: &ZielRef, tokens: &[String]) -> bool {
+    z.ort
+        .as_deref()
+        .and_then(|o| such_woerter(o).into_iter().next())
+        .is_some_and(|w| tokens.len() > 1 && tokens.contains(&w))
+}
+
 /// Rang eines Ziels: `Namensgüte × Artgewicht × Kettenfaktor / (1 + Abstand_km / 25)`; der Kettenfaktor gilt nur für Orte von Interesse.
-pub(crate) fn ziel_rang(score: f64, z: &ZielRef, abstand_km: Option<f64>) -> f64 {
+pub(crate) fn ziel_rang(score: f64, z: &ZielRef, abstand_km: Option<f64>, tokens: &[String]) -> f64 {
+    let station = stations_guete(z, tokens).is_some();
     let (gewicht, kette) = match z.art {
+        ZielArt::Halt if station => (GEWICHT_STATION, 1.0),
         ZielArt::Halt => (GEWICHT_HALT, 1.0),
         // Ortschaften stehen vor gleichnamigen Haltestellen und Straßen; gleiche Ortsnamen sind keine "Kette"
         ZielArt::Poi => match geo_core::ort_gewicht(&z.unterart) {
@@ -60,6 +120,9 @@ pub(crate) fn ziel_rang(score: f64, z: &ZielRef, abstand_km: Option<f64>) -> f64
     let abstand = match geo_core::ort_gewicht(&z.unterart) {
         Some(g) if g >= 1.2 && score >= 0.99 => None,
         Some(_) => abstand_km.map(|d| d / 10.0),
+        // die verlangte Station des genannten Ortes steht auch aus der Ferne oben; gleiche Ortsnamen trennt die Nähe
+        None if station && ort_genannt(z, tokens) => abstand_km.map(|d| d / 100.0),
+        None if ort_genannt(z, tokens) => abstand_km.map(|d| d / 10.0),
         None => abstand_km,
     };
     score * gewicht * kette * naehe(abstand)
@@ -238,6 +301,18 @@ pub(crate) fn varianten(tokens: &[String]) -> Vec<Vec<String>> {
         zerlegt.retain(|t| !GENERISCH.contains(&t.as_str()));
     }
     let mut v = vec![tokens.to_vec()];
+    // "Lübeck Bf" meint auch den "Lübeck Hbf", "Busbahnhof" heißt in der zHV "ZOB"
+    for (wort, auch) in [
+        ("bahnhof", "hauptbahnhof"),
+        ("busbahnhof", "zob"),
+        ("omnibusbahnhof", "zob"),
+    ] {
+        if let Some(i) = tokens.iter().position(|t| t == wort) {
+            let mut w = tokens.to_vec();
+            w[i] = auch.into();
+            v.push(w);
+        }
+    }
     if !zerlegt.is_empty() && zerlegt != tokens {
         v.push(zerlegt);
     }
@@ -447,7 +522,7 @@ pub(crate) fn suche_ziele_mit(
             if !stadt_passt(&z) {
                 continue;
             }
-            if let Some(w) = f(&z) {
+            if let Some(w) = stations_guete(&z, &tokens).into_iter().chain(f(&z)).reduce(f64::max) {
                 let e = punkte.entry(id).or_insert((0.0, z));
                 if w > e.0 {
                     e.0 = w;
@@ -475,6 +550,15 @@ pub(crate) fn suche_ziele_mit(
             }
         }
     }
+    // Stationen eines Ortes heißen oft anders als gesucht ("Rendsburg", "Lübeck Hbf" für "Lübeck Bf"): Kandidaten über den Ort
+    if let Some((_, rest)) = station_gesucht(&tokens) {
+        let ort: Vec<String> = rest.iter().map(|t| t.to_string()).collect();
+        for mitte in std::iter::once(lage).chain(stadtmitte.map(Some)) {
+            if let Some(ids) = kandidaten(idx, &ort, mitte, max_kandidaten) {
+                vermerke(ids, &|z| stations_guete(z, &tokens), &mut punkte);
+            }
+        }
+    }
     // Rückfall nur, wenn es gar keinen Treffer gibt (auch keinen über Ort, Straße oder Art) und die Eingabe keine Hausnummer enthält
     // (Anschriften sucht die Adress- und Straßensuche): Teilstring und Tippfehler
     let mit_zahl = tokens.iter().any(|t| t.starts_with(|c: char| c.is_ascii_digit()));
@@ -493,7 +577,7 @@ pub(crate) fn suche_ziele_mit(
         .map(|(score, ziel)| {
             let abstand_km = lage.map(|(la, lo)| haversine_km(la, lo, ziel.lat, ziel.lon));
             ZielTreffer {
-                rang: ziel_rang(score, &ziel, abstand_km),
+                rang: ziel_rang(score, &ziel, abstand_km, &tokens),
                 abstand_km,
                 ziel,
                 score,
@@ -706,10 +790,10 @@ mod tests {
     fn der_ort_selbst_steht_vor_den_haltestellen_gleichen_namens() {
         let ort = zielref(ZielArt::Poi, "Flensburg", "Flensburg", None, "city", None);
         let halt = zielref(ZielArt::Halt, "Flensburg", "Flensburg", None, "haltestelle", None);
-        assert!(ziel_rang(1.0, &ort, None) > ziel_rang(1.0, &halt, None));
+        assert!(ziel_rang(1.0, &ort, None, &[]) > ziel_rang(1.0, &halt, None, &[]));
         let dorf = zielref(ZielArt::Poi, "Flensburg", "Flensburg", None, "village", None);
         assert!(
-            ziel_rang(1.0, &ort, None) > ziel_rang(1.0, &dorf, None),
+            ziel_rang(1.0, &ort, None, &[]) > ziel_rang(1.0, &dorf, None, &[]),
             "Stadt vor Dorf"
         );
     }

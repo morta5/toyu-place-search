@@ -16,3 +16,10 @@ All are `GET` requests on the service, the search ones need no key.
 | `/photon/api`, `/photon/reverse` | The GeoJSON answers of the old address search (`name` and `street` on every hit). |
 | `/nominatim/search` | Answers like [Nominatim](https://nominatim.org) (simple form). |
 | `/health`, `/health/ready`, `/metrics` | For monitoring. |
+
+## Places and stations
+
+With `types=street,address,poi,stop` one ranked list holds streets, addresses, places of interest and stops.
+
+- `Hbf`, `Bf`, `Bhf`, `Str.` and `ZOB` / `Busbahnhof` are understood, and the town may stand before or after the name (`Kiel Hbf`, `Hauptbahnhof Kiel`). The main station of a town is found even if it is only listed under the town's name, and two entries of the same stop appear once.
+- A place without its own address in OpenStreetMap gets street and house number of the building at its position, within 100 m; where only a street is near, just the street.
