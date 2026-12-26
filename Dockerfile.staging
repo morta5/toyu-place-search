@@ -11,7 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PYTHONPATH=/pkg/lib/python3.13/site-packages:/app PATH=/pkg/bin:$PATH \
     DATABASE_URL=sqlite:////data/autocomplete.db \
     ASYNC_DATABASE_URL=sqlite+aiosqlite:////data/autocomplete.db
-RUN apk add --no-cache python-3.13 sqlite-libs libstdc++ \
+# Das Grundimage hinkt Paketkorrekturen hinterher; ohne `upgrade` bleiben bekannte Lücken im Bau-Cache stehen.
+RUN apk upgrade --no-cache && apk add --no-cache python-3.13 sqlite-libs libstdc++ \
     && mkdir -p /usr/local/bin /data \
     && ln -s /usr/bin/python3.13 /usr/local/bin/python \
     && addgroup -g 10001 appuser && adduser -D -u 10001 -G appuser appuser \
