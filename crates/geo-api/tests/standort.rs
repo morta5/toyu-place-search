@@ -2,7 +2,7 @@
 
 mod gemeinsam;
 
-use gemeinsam::{anfrage_von, testapp, testapp_mit_standort};
+use gemeinsam::{anfrage_ueber, anfrage_von, testapp, testapp_mit_standort};
 
 /// Kleinste gültige MMDB: ein Knoten, beide Zweige zeigen auf denselben Eintrag (jede Adresse passt).
 fn mmdb() -> Vec<u8> {
@@ -86,4 +86,18 @@ async fn ohne_datenbank_oder_mit_unbrauchbarer_adresse_kein_standort() {
     let app = testapp_mit_standort("/gibt/es/nicht.mmdb".into());
     let (_, _, v) = anfrage_von(&app, "/locate", "203.0.113.7").await;
     assert_eq!(v["source"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn kopfzeile_gilt_nur_vom_eigenen_proxy() {
+    let ordner = tempfile::tempdir().unwrap();
+    let datei = ordner.path().join("ip.mmdb");
+    std::fs::write(&datei, mmdb()).unwrap();
+    let app = testapp_mit_standort(datei);
+    // Öffentliche Gegenstelle: Ihr Kopf wird ignoriert, sonst gäbe es zu „keine-ip“ keinen Standort.
+    let (_, _, direkt) = anfrage_ueber(&app, "/locate?lang=en", "203.0.113.9", "keine-ip").await;
+    assert_eq!(direkt["city"], "Neumuenster");
+    // Vom eigenen Proxy zählt der Kopf.
+    let (_, _, proxy) = anfrage_ueber(&app, "/locate", "10.244.0.5", "keine-ip").await;
+    assert_eq!(proxy["source"], serde_json::Value::Null);
 }

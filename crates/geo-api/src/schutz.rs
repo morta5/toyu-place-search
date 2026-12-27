@@ -64,20 +64,38 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn client_adresse(state: &AppState, req: &Request<Body>) -> String {
-    if state.vertraut_proxy {
-        if let Some(erste) = req
-            .headers()
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-        {
-            return erste.trim().chars().take(64).collect();
+fn ist_proxy_ip(s: &str) -> bool {
+    let Ok(ip) = s.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => {
+            let oct = v6.octets();
+            v6.is_loopback() || (oct[0] & 0xfe) == 0xfc || (oct[0] == 0xfe && (oct[1] & 0xc0) == 0x80)
         }
     }
-    req.extensions()
+}
+
+pub(crate) fn client_adresse(state: &AppState, req: &Request<Body>) -> String {
+    let peer = req
+        .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map_or_else(|| "unbekannt".into(), |c| c.0.ip().to_string())
+        .map_or_else(|| "unbekannt".into(), |c| c.0.ip().to_string());
+    if state.vertraut_proxy && ist_proxy_ip(&peer) {
+        if let Some(xff) = req.headers().get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            let hops: Vec<&str> = xff.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+            for hop in hops.iter().rev() {
+                if !ist_proxy_ip(hop) {
+                    return hop.chars().take(64).collect();
+                }
+            }
+            if let Some(erste) = hops.first() {
+                return erste.chars().take(64).collect();
+            }
+        }
+    }
+    peer
 }
 
 fn schluessel_aus_kopf(req: &Request<Body>) -> Option<String> {
@@ -100,7 +118,8 @@ fn cors_erlaubt(state: &AppState, origin: &str, offen: bool) -> Option<HeaderVal
     if state.cors.is_empty() && offen {
         return Some(HeaderValue::from_static("*"));
     }
-    if state.cors.iter().any(|o| o == "*") {
+    // Wildcard-CORS gilt nie für geschützte Routen (auch wenn GEO_CORS_ORIGINS=* gesetzt ist).
+    if offen && state.cors.iter().any(|o| o == "*") {
         return Some(HeaderValue::from_static("*"));
     }
     state
@@ -266,5 +285,17 @@ mod tests {
         );
         assert_eq!(benoetigtes_recht(&g, "/metrics"), Some("admin:*"));
         assert_eq!(benoetigtes_recht(&g, "/irgendwas"), Some("admin:*"));
+    }
+
+    #[test]
+    fn proxy_ip_erkennung_und_wildcard_nur_offen() {
+        assert!(ist_proxy_ip("10.244.1.2"));
+        assert!(ist_proxy_ip("127.0.0.1"));
+        assert!(ist_proxy_ip("192.168.178.1"));
+        assert!(ist_proxy_ip("::1"));
+        assert!(ist_proxy_ip("fd00::1"));
+        assert!(!ist_proxy_ip("198.51.100.7"));
+        assert!(!ist_proxy_ip("203.0.113.5"));
+        assert!(!ist_proxy_ip("keine-ip"));
     }
 }

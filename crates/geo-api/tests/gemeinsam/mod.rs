@@ -155,11 +155,23 @@ pub fn testapp_mit_standort(datei: std::path::PathBuf) -> Testapp {
 
 /// GET mit der Adresse, die der Proxy davor meldet.
 pub async fn anfrage_von(app: &Testapp, uri: &str, ip: &str) -> (StatusCode, axum::http::HeaderMap, Value) {
-    let anfrage = Request::builder()
+    anfrage_ueber(app, uri, "10.0.0.1", ip).await
+}
+
+/// GET von der Gegenstelle `peer`, die im Kopf die Adresse `ip` behauptet.
+pub async fn anfrage_ueber(
+    app: &Testapp,
+    uri: &str,
+    peer: &str,
+    ip: &str,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut anfrage = Request::builder()
         .uri(uri)
         .header("x-forwarded-for", ip)
         .body(Body::empty())
         .unwrap();
+    let peer = std::net::SocketAddr::new(peer.parse().unwrap(), 40000);
+    anfrage.extensions_mut().insert(axum::extract::ConnectInfo(peer));
     let r = app.router.clone().oneshot(anfrage).await.unwrap();
     let (status, kopf) = (r.status(), r.headers().clone());
     let bytes = r.into_body().collect().await.unwrap().to_bytes();
