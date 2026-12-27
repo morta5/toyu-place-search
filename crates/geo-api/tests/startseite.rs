@@ -107,38 +107,93 @@ async fn startseite_ist_fuer_suchmaschinen_beschrieben() {
         }
         let roh = text.split("<script type=\"application/ld+json\">").nth(1).expect(pfad);
         let daten: serde_json::Value = serde_json::from_str(roh.split("</script>").next().unwrap()).expect(pfad);
-        assert_eq!(
-            (daten["@type"].as_str(), daten["url"].as_str()),
-            (Some("WebApplication"), Some(eigene.as_str()))
-        );
+        assert_eq!(daten["url"].as_str(), Some(eigene.as_str()));
+        let typen: Vec<&str> = daten["@type"]
+            .as_array()
+            .expect("@type array")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(typen.contains(&"WebApplication") && typen.contains(&"SoftwareSourceCode"));
     }
     let (s, typ, _, text) = hole(&app, "/robots.txt", "*/*").await;
     assert_eq!(s, 200);
     assert!(
-        typ.starts_with("text/plain") && text.contains(&format!("Sitemap: {BASIS}/sitemap.xml")),
+        typ.starts_with("text/plain")
+            && text.contains("Allow: /sitemap.xml$")
+            && text.contains("Allow: /en$")
+            && text.contains("Allow: /de$")
+            && text.contains("Allow: /favicon.ico$")
+            && text.contains(&format!("Sitemap: {BASIS}/sitemap.xml")),
         "{text}"
     );
     let (s, typ, _, text) = hole(&app, "/sitemap.xml", "*/*").await;
     assert_eq!(s, 200);
     assert!(typ.starts_with("application/xml"), "{typ}");
-    assert!(text.contains(&format!("<loc>{BASIS}/</loc>")) && text.contains(&format!("<loc>{BASIS}/en</loc>")));
+    assert!(
+        text.contains(&format!("<loc>{BASIS}/</loc>"))
+            && text.contains(&format!("<loc>{BASIS}/en</loc>"))
+            && text.contains("xmlns:xhtml=\"http://www.w3.org/1999/xhtml\"")
+            && text.contains(&format!(
+                "xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{BASIS}/en\""
+            )),
+        "{text}"
+    );
     assert_eq!(hole(&app, "/web/og.png", "*/*").await.0, 200);
+    // HEAD auf statische Dateien, Favicon und Schrägstrich-Weiterleitungen (kein 401)
+    for pfad in ["/web/og.png", "/web/seite.css", "/static/address-autocomplete.js"] {
+        let r = app
+            .router
+            .clone()
+            .oneshot(Request::head(pfad).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200, "HEAD {pfad}");
+    }
+    for (pfad, ziel) in [("/en/", "/en"), ("/de/", "/"), ("/favicon.ico", "/web/favicon.png")] {
+        let r = app
+            .router
+            .clone()
+            .oneshot(Request::get(pfad).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 308, "{pfad}");
+        assert_eq!(r.headers()["location"], ziel, "{pfad}");
+    }
+    // Vary: Accept auf / (beide Darstellungen) und nicht von CORS überschrieben
+    for accept in ["text/html", "application/json"] {
+        let r = app
+            .router
+            .clone()
+            .oneshot(Request::get("/").header("accept", accept).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.headers()["vary"], "Accept", "{accept}");
+    }
 }
 
 #[tokio::test]
 async fn dateien_duerfen_zwischengespeichert_werden_antworten_nicht() {
     let app = gemeinsam::testapp_mit(geo_auth::Auth::aus());
-    let cache = |pfad: &'static str| {
+    let cache = |pfad: &'static str, accept: &'static str| {
         let r = app.router.clone();
         async move {
             let a = r
-                .oneshot(Request::get(pfad).body(Body::empty()).unwrap())
+                .oneshot(Request::get(pfad).header("accept", accept).body(Body::empty()).unwrap())
                 .await
                 .unwrap();
             a.headers()["cache-control"].to_str().unwrap().to_string()
         }
     };
-    assert_eq!(cache("/static/address-autocomplete.js").await, "public, max-age=3600");
-    assert_eq!(cache("/web/seite.css").await, "public, max-age=600");
-    assert_eq!(cache("/autocomplete?query=Haupt").await, "no-store");
+    assert_eq!(
+        cache("/static/address-autocomplete.js", "*/*").await,
+        "public, max-age=3600"
+    );
+    assert_eq!(cache("/web/seite.css", "*/*").await, "public, max-age=600");
+    assert_eq!(cache("/web/og.png", "*/*").await, "public, max-age=86400");
+    assert_eq!(cache("/robots.txt", "*/*").await, "public, max-age=3600");
+    assert_eq!(cache("/sitemap.xml", "*/*").await, "public, max-age=3600");
+    assert_eq!(cache("/", "text/html").await, "public, max-age=300");
+    assert_eq!(cache("/en", "text/html").await, "public, max-age=300");
+    assert_eq!(cache("/autocomplete?query=Haupt", "*/*").await, "no-store");
 }
