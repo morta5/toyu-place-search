@@ -51,9 +51,13 @@ pub fn benoetigtes_recht(methode: &Method, pfad: &str) -> Option<&'static str> {
         return None;
     }
     match pfad {
-        "/" | "/en" | "/de" | "/robots.txt" | "/sitemap.xml" | "/docs" | "/redoc" | "/openapi.json" | "/health"
-        | "/health/ready" => None,
-        p if (p.starts_with("/web/") || p.starts_with("/static/")) && *methode == Method::GET => None,
+        "/" | "/en" | "/en/" | "/de" | "/de/" | "/favicon.ico" | "/robots.txt" | "/sitemap.xml" | "/docs"
+        | "/redoc" | "/openapi.json" | "/health" | "/health/ready" => None,
+        p if (p.starts_with("/web/") || p.starts_with("/static/"))
+            && (*methode == Method::GET || *methode == Method::HEAD) =>
+        {
+            None
+        }
         // die Telemetrie meldet sich mit dem JWT des Fahrers an (nicht mit einem API-Schlüssel)
         "/telemetry/ws" => None,
         p if p.starts_with("/admin/") || p == "/metrics" => Some("admin:*"),
@@ -218,7 +222,17 @@ pub async fn schutz(State(state): State<Arc<AppState>>, req: Request<Body>, next
         .or_insert(HeaderValue::from_static("no-store"));
     if let Some(c) = cors {
         kopf.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, c);
-        kopf.insert(header::VARY, HeaderValue::from_static("Origin"));
+        match kopf.get(header::VARY).and_then(|v| v.to_str().ok()) {
+            Some(vorhanden) if vorhanden.split(',').any(|t| t.trim().eq_ignore_ascii_case("origin")) => {}
+            Some(vorhanden) => {
+                if let Ok(v) = HeaderValue::from_str(&format!("{vorhanden}, Origin")) {
+                    kopf.insert(header::VARY, v);
+                }
+            }
+            None => {
+                kopf.insert(header::VARY, HeaderValue::from_static("Origin"));
+            }
+        }
         kopf.insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
             angekuendigt.unwrap_or_else(|| HeaderValue::from_static("authorization, x-api-key, content-type")),
