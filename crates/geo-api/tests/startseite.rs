@@ -36,11 +36,22 @@ async fn startseite_und_bibliothek_ohne_schluessel() {
     assert_eq!(s, 200);
     assert!(typ.starts_with("text/html"), "{typ}");
     assert!(text.contains("<geo-address-search") && text.contains("Impressum"));
-    // Programme bekommen weiter JSON
+    // Programme mit Accept: application/json bekommen weiter JSON; Crawler/Standard (*/*) bekommen HTML
     assert!(hole(&app, "/", "application/json")
         .await
         .1
         .starts_with("application/json"));
+    assert!(hole(&app, "/", "*/*").await.1.starts_with("text/html"));
+    let ohne_accept = app
+        .router
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(ohne_accept.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
     for (datei, typ) in [
         ("index.js", "text/javascript"),
         ("element.js", "text/javascript"),

@@ -15,16 +15,17 @@ const RICHTLINIE: &str =
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; \
                           frame-ancestors 'none'; base-uri 'none'";
 
-/// Browser bekommen die Seite, alle anderen wie bisher eine kurze JSON-Auskunft.
+/// Browser, Crawler und Standardanfragen bekommen die Seite; nur bei ausdrücklichem `Accept: application/json`
+/// (ohne `text/html`) gibt es die kurze JSON-Auskunft.
 pub async fn wurzel(kopf: HeaderMap) -> Response {
-    let html = kopf
+    let nur_json = kopf
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains("text/html"));
-    let mut antwort = if html {
-        seite(SEITE)
-    } else {
+        .is_some_and(|v| v.contains("application/json") && !v.contains("text/html"));
+    let mut antwort = if nur_json {
         betrieb::wurzel().await.into_response()
+    } else {
+        seite(SEITE)
     };
     antwort
         .headers_mut()
