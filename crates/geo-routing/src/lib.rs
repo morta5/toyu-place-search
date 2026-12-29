@@ -78,6 +78,8 @@ impl Valhalla {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_millis(timeout_ms)))
             .http_status_as_error(false)
+            // je Anfrage eine neue Verbindung: hinter dem Kubernetes-Dienst trifft ein zweiter Versuch so auch die andere Kopie
+            .max_idle_connections(0)
             .build()
             .into();
         Valhalla {
@@ -187,6 +189,19 @@ impl Valhalla {
         self.frage(punkte, locale, modus, &[])
     }
 
+    fn sende(&self, koerper: &Value) -> Result<ureq::http::Response<ureq::Body>, RouteFehler> {
+        self.agent
+            .post(format!("{}/route", self.url))
+            .send_json(koerper)
+            .map_err(|e| {
+                eprintln!(
+                    "geo-routing: Valhalla nicht erreichbar: {}",
+                    e.to_string().replace(&self.url, "<valhalla>")
+                );
+                RouteFehler::NichtErreichbar
+            })
+    }
+
     fn frage(
         &self,
         punkte: &[(f64, f64)],
@@ -201,17 +216,11 @@ impl Valhalla {
                 .map(|s| json!({"lat": s.lat, "lon": s.lon}))
                 .collect::<Vec<_>>());
         }
-        let mut antwort = self
-            .agent
-            .post(format!("{}/route", self.url))
-            .send_json(koerper)
-            .map_err(|e| {
-                eprintln!(
-                    "geo-routing: Valhalla nicht erreichbar: {}",
-                    e.to_string().replace(&self.url, "<valhalla>")
-                );
-                RouteFehler::NichtErreichbar
-            })?;
+        // Eine hängende oder gerade neu startende Kopie: einmal neu versuchen, bevor der Aufrufer 503 bekommt.
+        let mut antwort = match self.sende(&koerper) {
+            Ok(a) if a.status().as_u16() < 500 => a,
+            _ => self.sende(&koerper)?,
+        };
         let status = antwort.status().as_u16();
         let json: Value = antwort
             .body_mut()
