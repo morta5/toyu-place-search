@@ -9,7 +9,7 @@ mod sperren;
 
 pub use graphhopper::{zu_graphhopper, GhOptionen};
 pub use polyline::{polyline_dekodieren, polyline_kodieren};
-pub use sperren::{am_ende, befaehrt, Sperre};
+pub use sperren::{am_ende, befaehrt, befahrene, Sperre};
 
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -145,26 +145,20 @@ impl Valhalla {
         let mut befahren = false;
         for _ in 0..6 {
             let linie = polyline_dekodieren(antwort["routes"][0]["geometry"].as_str().unwrap_or(""), 6);
-            let (mut sued, mut west, mut nord, mut ost) = (90f64, 180f64, -90f64, -180f64);
-            for &(la, lo) in &linie {
-                (sued, west, nord, ost) = (sued.min(la), west.min(lo), nord.max(la), ost.max(lo));
-            }
-            let treffer: Vec<Sperre> = offen
-                .iter()
-                .filter(|s| {
-                    (sued - 0.001..=nord + 0.001).contains(&s.lat) && (west - 0.001..=ost + 0.001).contains(&s.lon)
-                })
-                .filter(|s| befaehrt(&linie, s))
-                .map(|s| **s)
-                .collect();
+            let treffer = befahrene(&linie, &offen);
             befahren = !treffer.is_empty();
             if !befahren {
                 break;
             }
+            let vorher = ausnahmen.len();
             for s in treffer {
                 if !ausnahmen.contains(&s) && ausnahmen.len() < 50 {
                     ausnahmen.push(s);
                 }
+            }
+            // Nichts Neues zu meiden: dieselbe Anfrage gäbe dieselbe Strecke.
+            if ausnahmen.len() == vorher {
+                break;
             }
             match self.frage(punkte, locale, modus, &ausnahmen) {
                 Ok(neu) => antwort = neu,

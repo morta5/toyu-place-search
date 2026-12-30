@@ -32,12 +32,46 @@ pub fn am_ende(s: &Sperre, punkte: &[(f64, f64)]) -> bool {
     punkte.iter().any(|&p| abstand(s, p, p) <= AM_ENDE_M)
 }
 
+/// Befährt das Stück `a` → `b` (lat, lon) die Sperrung in gesperrter Richtung?
+fn trifft(s: &Sperre, a: (f64, f64), b: (f64, f64)) -> bool {
+    let peilung = ((b.1 - a.1) * a.0.to_radians().cos()).atan2(b.0 - a.0).to_degrees();
+    abstand(s, a, b) <= NAH_M
+        && (s.peilung < 0.0 || ((peilung - s.peilung + 540.0).rem_euclid(360.0) - 180.0).abs() <= WINKEL)
+}
+
 /// `linie`: (lat, lon).
 pub fn befaehrt(linie: &[(f64, f64)], s: &Sperre) -> bool {
-    linie.windows(2).any(|w| {
+    linie.windows(2).any(|w| trifft(s, w[0], w[1]))
+}
+
+/// Die befahrenen unter den Sperrungen, in ihrer Reihenfolge. Nach Breite sortiert wird je Streckenstück nur geprüft,
+/// was in seiner Nähe liegt: bei Tausenden Sperrungen und Zehntausenden Punkten dauerte jede gegen jeden Sekunden.
+pub fn befahrene(linie: &[(f64, f64)], sperren: &[&Sperre]) -> Vec<Sperre> {
+    let mut nach_breite: Vec<usize> = (0..sperren.len()).collect();
+    nach_breite.sort_by(|&a, &b| sperren[a].lat.total_cmp(&sperren[b].lat));
+    let breiten: Vec<f64> = nach_breite.iter().map(|&i| sperren[i].lat).collect();
+    let mut getroffen = vec![false; sperren.len()];
+    let rand_breite = 2.0 * NAH_M / M_JE_GRAD;
+    for w in linie.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let peilung = ((b.1 - a.1) * a.0.to_radians().cos()).atan2(b.0 - a.0).to_degrees();
-        abstand(s, a, b) <= NAH_M
-            && (s.peilung < 0.0 || ((peilung - s.peilung + 540.0).rem_euclid(360.0) - 180.0).abs() <= WINKEL)
-    })
+        let (sued, nord) = (a.0.min(b.0) - rand_breite, a.0.max(b.0) + rand_breite);
+        let rand_laenge = rand_breite / a.0.to_radians().cos().abs().max(0.1);
+        let (west, ost) = (a.1.min(b.1) - rand_laenge, a.1.max(b.1) + rand_laenge);
+        let ab = breiten.partition_point(|&lat| lat < sued);
+        for &i in &nach_breite[ab..] {
+            let s = sperren[i];
+            if s.lat > nord {
+                break;
+            }
+            if !getroffen[i] && (west..=ost).contains(&s.lon) && trifft(s, a, b) {
+                getroffen[i] = true;
+            }
+        }
+    }
+    sperren
+        .iter()
+        .zip(&getroffen)
+        .filter(|(_, &t)| t)
+        .map(|(s, _)| **s)
+        .collect()
 }
